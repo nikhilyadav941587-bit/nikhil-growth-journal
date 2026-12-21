@@ -2,17 +2,58 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const KEY='nikhil-growth-journal-v1';
 const today=()=>new Date().toLocaleDateString('en-CA');
 const dateFmt=d=>new Date(d+'T12:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-const defaultState=()=>({tasks:[],habits:{},classes:[],study:[],expenses:[],wellbeing:{},journals:{},settings:{wake:'07:00',sleep:'23:00'}});
+const defaultRoutine=()=>[
+{id:'r1',start:'07:00',end:'07:30',title:'Wake up',description:'Water, hygiene, make bed and get ready',repeat:'daily'},
+{id:'r2',start:'07:30',end:'08:30',title:'Movement & breakfast',description:'Walk / strength work and a proper breakfast',repeat:'daily'},
+{id:'r3',start:'08:30',end:'09:00',title:'Prepare for the day',description:'Check timetable, pack and commute',repeat:'weekdays'},
+{id:'r4',start:'09:00',end:'14:00',title:'College / academic block',description:'Flexible placeholder. Actual classes replace this block when entered in Planner.',repeat:'weekdays',dynamicCollege:true},
+{id:'r5',start:'14:00',end:'15:00',title:'Reset & lunch',description:'Meal, short rest and transition',repeat:'daily'},
+{id:'r6',start:'15:00',end:'16:30',title:'UPSC foundation',description:'Protected concept study block',repeat:'daily'},
+{id:'r7',start:'16:30',end:'17:15',title:'Current affairs & revision',description:'News analysis, notes or spaced revision',repeat:'daily'},
+{id:'r8',start:'17:15',end:'18:00',title:'Reading / critical thinking',description:'Independent reading and one written reflection',repeat:'daily'},
+{id:'r9',start:'18:00',end:'19:00',title:'Exercise / personal errands',description:'If not completed in the morning',repeat:'daily'},
+{id:'r10',start:'19:00',end:'20:00',title:'Creative work',description:'Poetry, SiyasataurSoch or ChandAurShayari',repeat:'daily'},
+{id:'r11',start:'20:00',end:'21:00',title:'Dinner & personal time',description:'Rest and connect without compulsive phone use',repeat:'daily'},
+{id:'r12',start:'21:00',end:'22:00',title:'Academic catch-up',description:'Assignments, History reading or pending tasks',repeat:'daily'},
+{id:'r13',start:'22:00',end:'22:30',title:'Daily review',description:'Journal, expenses and plan tomorrow',repeat:'daily'},
+{id:'r14',start:'22:30',end:'23:00',title:'Wind down',description:'Reduce screens and prepare for sleep',repeat:'daily'},
+{id:'r15',start:'23:00',end:'23:00',title:'Sleep',description:'Target bedtime',repeat:'daily'}
+];
+const defaultState=()=>({tasks:[],habits:{},classes:[],study:[],expenses:[],wellbeing:{},journals:{},routineBlocks:defaultRoutine(),settings:{wake:'07:00',sleep:'23:00'}});
 let state=load();let activeFilter='all';
-function load(){try{return {...defaultState(),...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch{return defaultState()}}
+function load(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'{}');return {...defaultState(),...saved,routineBlocks:Array.isArray(saved.routineBlocks)?saved.routineBlocks:defaultRoutine()}}catch{return defaultState()}}
 function save(){localStorage.setItem(KEY,JSON.stringify(state));render()}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1900)}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 const habits=[['Academics','History Honours study','Focused study, revision or coursework'],['Academics','College attendance / coursework','Attend classes or complete assignments'],['UPSC','UPSC foundation','Conceptual preparation, not resource collecting'],['UPSC','Current affairs','Read and analyse important developments'],['Intellectual','Independent reading','History, political theory or non-fiction'],['Intellectual','Critical thinking','Write an argument or question an assumption'],['Intellectual','Communication practice','Speaking, debating or explaining aloud'],['Physical','Exercise / walking','At least 30 minutes of movement'],['Physical','Nutrition and hydration','Eat adequately and hydrate'],['Emotional','Emotional check-in','Name feelings, triggers and needs'],['Emotional','Personal time','Phone-free time and healthy boundaries'],['Creative','Creative expression','Poetry, Dafan Raj or script development']];
-const routine=[['07:00','Wake up','Water, hygiene, make bed and get ready'],['07:30','Movement & breakfast','Walk / strength work and a proper breakfast'],['08:30','Prepare for the day','Check timetable, pack and commute'],['09:00–14:00','College / academic block','Follow actual class timetable; commute and lunch as needed'],['14:00','Reset & lunch','Meal, short rest and transition'],['15:00','UPSC foundation','Protected concept study block'],['16:30','Current affairs & revision','News analysis, notes or spaced revision'],['17:15','Reading / critical thinking','Independent reading and one written reflection'],['18:00','Exercise / personal errands','If not completed in the morning'],['19:00','Creative work','Poetry, SiyasataurSoch or ChandAurShayari'],['20:00','Dinner & personal time','Rest, connect without compulsive phone use'],['21:00','Academic catch-up','Assignments, History reading or pending tasks'],['22:00','Daily review','Journal, expenses, plan tomorrow'],['22:30','Wind down','Reduce screens, prepare clothes and sleep space'],['23:00','Sleep','Target bedtime']];
+
 function dateTasks(d){return state.tasks.filter(t=>t.date===d)}
 function render(){const d=today(),ts=dateTasks(d),done=ts.filter(t=>t.done).length;const habitDone=(state.habits[d]||[]).length;const pct=Math.round((done+habitDone)/(ts.length+habits.length)*100)||0;$('#progressPct').textContent=pct+'%';$('#progressCount').textContent=`${done+habitDone} of ${ts.length+habits.length} tasks & habits complete` ;$('#progressBar').style.width=pct+'%';$('#dateLine').textContent=dateFmt(d);$('#todayLabel').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long'}).toUpperCase();const hour=new Date().getHours();$('#greeting').textContent=hour<12?'Build yourself.':hour<17?'Keep your direction.':'Finish with intention.';
-$('#timeline').innerHTML=routine.map(x=>`<div class="time-item"><span class="time">${x[0]}</span><b>${x[1]}</b><p>${x[2]}</p></div>`).join('');
+const weekday=new Date(d+'T12:00:00').getDay();
+const blocks=(state.routineBlocks||[]).filter(x=>x.repeat==='daily'||(x.repeat==='weekdays'&&weekday>=1&&weekday<=5)||(x.repeat==='weekends'&&(weekday===0||weekday===6))||(x.repeat==='once'&&x.date===d));
+const dayClasses=state.classes.filter(c=>c.date===d).sort((a,b)=>a.start.localeCompare(b.start));
+let routineForDay=blocks.filter(x=>!(x.dynamicCollege&&dayClasses.length)).map(x=>({...x,kind:'routine'}));
+if(dayClasses.length){
+  let previousEnd='';
+  routineForDay=routineForDay.sort((a,b)=>a.start.localeCompare(b.start)).map(x=>{
+    let start=x.start,end=x.end;
+    const duration=Math.max(0,Number(end.slice(0,2))*60+Number(end.slice(3))-Number(start.slice(0,2))*60-Number(start.slice(3)));
+    const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+    const fromMinutes=n=>String(Math.floor(n/60)%24).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+    let moved=false,guard=0;
+    // Preserve routine order and move a block past any class it would overlap.
+    while(guard++<dayClasses.length+routineForDay.length+2){
+      if(previousEnd&&start<previousEnd){start=previousEnd;moved=true;end=fromMinutes(toMinutes(start)+duration)}
+      const conflict=dayClasses.find(c=>start<c.end&&end>c.start);
+      if(!conflict)break;
+      start=conflict.end;end=fromMinutes(toMinutes(start)+duration);moved=true;
+    }
+    previousEnd=end;
+    return {...x,start,end,description:moved?`${x.description||''} · Adjusted around college timetable`:x.description};
+  });
+}const timelineItems=routineForDay.concat(dayClasses.map(c=>({start:c.start,end:c.end,title:c.title,description:'College class · '+c.date,kind:'class'}))).sort((a,b)=>a.start.localeCompare(b.start));
+$('#timeline').innerHTML=timelineItems.map(x=>`<div class="time-item"><span class="time">${x.start}${x.end&&x.end!==x.start?'–'+x.end:''}</span><b>${esc(x.title)}</b><p>${esc(x.description||'')}${x.kind==='class'?' · Timetable':''}</p></div>`).join('')||'<p class="muted">No routine blocks for this day. Add one in Planner.</p>';
+$('#routineList').innerHTML=(state.routineBlocks||[]).slice().sort((a,b)=>a.start.localeCompare(b.start)).map(x=>`<div class="routine-editor-row"><div class="task-copy"><b>${esc(x.title)}</b><small>${x.start}–${x.end} · ${x.repeat==='once'?'Once · '+(x.date||'No date'):x.repeat==='weekdays'?'Weekdays':x.repeat==='weekends'?'Weekends':'Every day'}${x.dynamicCollege?' · flexible college block':''}</small></div><button class="secondary small-btn" data-edit-routine="${x.id}">Edit</button><button class="delete" data-delete-routine="${x.id}">×</button></div>`).join('')||'<p class="muted">No routine blocks added.</p>';
 $('#todayTasks').innerHTML=ts.slice(0,5).map(taskHTML).join('')||'<p class="muted">No tasks scheduled today. Add one in Task Manager.</p>';
 $('#allTasks').innerHTML=state.tasks.filter(t=>activeFilter==='all'||(activeFilter==='open'&&!t.done)||(activeFilter==='done'&&t.done)).sort((a,b)=>a.date.localeCompare(b.date)).map(taskHTML).join('')||'<p class="muted">No tasks here yet.</p>';
 $('#taskTotal').textContent=`${done}/${ts.length}`;$('#studyTotal').textContent=(state.study.filter(s=>s.date===d).reduce((a,b)=>a+b.minutes,0)/60).toFixed(1)+'h';const wb=state.wellbeing[d]||{};$('#moveTotal').textContent=(wb.exercise||0)+' min';$('#water').value=wb.water||0;$('#exercise').value=wb.exercise||0;$('#sleepHours').value=wb.sleep||7;
@@ -30,6 +71,11 @@ function switchTab(tab){$$('.tab').forEach(b=>b.classList.toggle('active',b.data
 $$('.tab').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));$$('[data-jump]').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.jump)));
 $('#taskForm').addEventListener('submit',e=>{e.preventDefault();state.tasks.push({id:crypto.randomUUID(),title:$('#taskName').value.trim(),area:$('#taskArea').value,priority:$('#taskPriority').value,date:$('#taskDate').value||today(),done:false});e.target.reset();$('#taskDate').value=today();save();toast('Task added')});
 $('#classForm').addEventListener('submit',e=>{e.preventDefault();state.classes.push({id:crypto.randomUUID(),title:$('#classTitle').value,start:$('#classStart').value,end:$('#classEnd').value,date:$('#classDate').value});e.target.reset();$('#classDate').value=$('#selectedDate').value;save();toast('College block added')});
+let editingRoutineId=null;
+function resetRoutineForm(){editingRoutineId=null;$('#routineForm').reset();$('#routineRepeat').value='daily';$('#routineDate').value=today();$('#routineDateWrap').classList.add('hidden');$('#routineSave').textContent='Add routine block';$('#routineCancel').classList.add('hidden');$('#routineDynamic').checked=false}
+$('#routineRepeat').addEventListener('change',()=>$('#routineDateWrap').classList.toggle('hidden',$('#routineRepeat').value!=='once'));
+$('#routineForm').addEventListener('submit',e=>{e.preventDefault();const item={id:editingRoutineId||crypto.randomUUID(),title:$('#routineTitle').value.trim(),description:$('#routineDescription').value.trim(),start:$('#routineStart').value,end:$('#routineEnd').value,repeat:$('#routineRepeat').value,date:$('#routineRepeat').value==='once'?$('#routineDate').value:'',dynamicCollege:$('#routineDynamic').checked};if(item.end<item.start){toast('End time must be after start time');return}if(item.repeat==='once'&&!item.date){toast('Choose a date for this one-time block');return}if(editingRoutineId)state.routineBlocks=state.routineBlocks.map(x=>x.id===editingRoutineId?item:x);else state.routineBlocks.push(item);resetRoutineForm();save();toast(editingRoutineId?'Routine updated':'Routine block added')});
+$('#routineCancel').addEventListener('click',resetRoutineForm);
 $('#studyForm').addEventListener('submit',e=>{e.preventDefault();state.study.push({id:crypto.randomUUID(),subject:$('#studySubject').value,minutes:+$('#studyMinutes').value,date:$('#studyDate').value||today()});save();toast('Study session logged')});
 $('#expenseForm').addEventListener('submit',e=>{e.preventDefault();state.expenses.push({id:crypto.randomUUID(),title:$('#expenseTitle').value,amount:+$('#expenseAmount').value,category:$('#expenseCategory').value,date:$('#expenseDate').value||today()});e.target.reset();$('#expenseDate').value=today();save();toast('Expense recorded')});
 $('#selectedDate').addEventListener('change',render);$('#energy').addEventListener('input',()=>$('#energyValue').textContent=$('#energy').value+'/10');
@@ -42,6 +88,6 @@ $('#resetBtn').addEventListener('click',()=>{if(confirm('This permanently clears
 $('#installBtn').addEventListener('click',async()=>{if(window.installPrompt){window.installPrompt.prompt();await window.installPrompt.userChoice;window.installPrompt=null;$('#installBtn').classList.add('hidden')}});
 let installPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.installPrompt=e;$('#installBtn').classList.remove('hidden')});
 document.addEventListener('change',e=>{if(e.target.matches('[data-task]')){const t=state.tasks.find(x=>x.id===e.target.dataset.task);if(t)t.done=e.target.checked;save()}if(e.target.matches('[data-habit]')){const d=today();state.habits[d]=state.habits[d]||[];const name=e.target.dataset.habit;if(e.target.checked&&!state.habits[d].includes(name))state.habits[d].push(name);if(!e.target.checked)state.habits[d]=state.habits[d].filter(x=>x!==name);save()}});
-document.addEventListener('click',e=>{const b=e.target.closest('[data-delete-task],[data-delete-class],[data-delete-study],[data-delete-expense]');if(!b)return;if(b.dataset.deleteTask)state.tasks=state.tasks.filter(x=>x.id!==b.dataset.deleteTask);if(b.dataset.deleteClass)state.classes=state.classes.filter(x=>x.id!==b.dataset.deleteClass);if(b.dataset.deleteStudy)state.study=state.study.filter(x=>x.id!==b.dataset.deleteStudy);if(b.dataset.deleteExpense)state.expenses=state.expenses.filter(x=>x.id!==b.dataset.deleteExpense);save();toast('Item removed')});
+document.addEventListener('click',e=>{const edit=e.target.closest('[data-edit-routine]');if(edit){const x=state.routineBlocks.find(r=>r.id===edit.dataset.editRoutine);if(!x)return;editingRoutineId=x.id;$('#routineTitle').value=x.title;$('#routineDescription').value=x.description||'';$('#routineStart').value=x.start;$('#routineEnd').value=x.end;$('#routineRepeat').value=x.repeat||'daily';$('#routineDate').value=x.date||today();$('#routineDateWrap').classList.toggle('hidden',x.repeat!=='once');$('#routineDynamic').checked=!!x.dynamicCollege;$('#routineSave').textContent='Save changes';$('#routineCancel').classList.remove('hidden');switchTab('planner');$('#routineForm').scrollIntoView({behavior:'smooth',block:'center'});return}const b=e.target.closest('[data-delete-task],[data-delete-class],[data-delete-study],[data-delete-expense],[data-delete-routine]');if(!b)return;if(b.dataset.deleteRoutine){state.routineBlocks=state.routineBlocks.filter(x=>x.id!==b.dataset.deleteRoutine);save();toast('Routine block removed');return;}if(b.dataset.deleteTask)state.tasks=state.tasks.filter(x=>x.id!==b.dataset.deleteTask);if(b.dataset.deleteClass)state.classes=state.classes.filter(x=>x.id!==b.dataset.deleteClass);if(b.dataset.deleteStudy)state.study=state.study.filter(x=>x.id!==b.dataset.deleteStudy);if(b.dataset.deleteExpense)state.expenses=state.expenses.filter(x=>x.id!==b.dataset.deleteExpense);save();toast('Item removed')});
 $$('.filter').forEach(b=>b.addEventListener('click',()=>{activeFilter=b.dataset.filter;$$('.filter').forEach(x=>x.classList.toggle('active',x===b));render()}));
 $('#taskDate').value=today();$('#classDate').value=today();$('#studyDate').value=today();$('#expenseDate').value=today();$('#selectedDate').value=today();render();if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
