@@ -20,3 +20,14 @@
 .usage-row{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.035)}
 .usage-row span{overflow-wrap:anywhere}
 .usage-row b{white-space:nowrap}
+
+/* Academic Command Centre */
+.academic-review-list{display:grid;gap:12px;margin-top:12px}
+.academic-document{border:1px solid var(--line);background:var(--surface2);border-radius:14px;padding:13px;display:grid;gap:9px}
+.academic-preview{white-space:pre-wrap;overflow:auto;max-height:260px;background:#0a100c;border:1px solid var(--line);border-radius:10px;padding:11px;color:var(--muted);font:12px/1.5 ui-monospace,monospace}
+.form-grid .full{grid-column:1/-1}
+.academic-document button{justify-self:start}
+#academicFiles{width:100%;padding:12px;border:1px dashed var(--line);border-radius:12px;color:var(--text);background:var(--surface2)}
+
+/* Digital Wellbeing panel */
+.usage-actions{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.usage-summary{margin-top:14px}.usage-total{display:flex;justify-content:space-between;align-items:center;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2)}.usage-total strong{font-size:1.35rem;color:var(--accent)}.usage-list{display:grid;gap:8px;margin:12px 0}.usage-row{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line)}.usage-row b{white-space:nowrap}

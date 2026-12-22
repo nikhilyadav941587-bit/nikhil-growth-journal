@@ -19,9 +19,9 @@ const defaultRoutine=()=>[
 {id:'r14',start:'22:30',end:'23:00',title:'Wind down',description:'Reduce screens and prepare for sleep',repeat:'daily'},
 {id:'r15',start:'23:00',end:'23:00',title:'Sleep',description:'Target bedtime',repeat:'daily'}
 ];
-const defaultState=()=>({tasks:[],habits:{},classes:[],study:[],expenses:[],wellbeing:{},journals:{},routineBlocks:defaultRoutine(),settings:{wake:'07:00',sleep:'23:00'}});
+const defaultState=()=>({tasks:[],habits:{},classes:[],study:[],expenses:[],wellbeing:{},journals:{},routineBlocks:defaultRoutine(),settings:{wake:'07:00',sleep:'23:00'},academicEvents:[],academicDocuments:[]});
 let state=load();let activeFilter='all';
-function load(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'{}');return {...defaultState(),...saved,routineBlocks:Array.isArray(saved.routineBlocks)?saved.routineBlocks:defaultRoutine()}}catch{return defaultState()}}
+function load(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'{}');return {...defaultState(),...saved,routineBlocks:Array.isArray(saved.routineBlocks)?saved.routineBlocks:defaultRoutine(),academicEvents:Array.isArray(saved.academicEvents)?saved.academicEvents:[],academicDocuments:Array.isArray(saved.academicDocuments)?saved.academicDocuments:[]}}catch{return defaultState()}}
 function save(){localStorage.setItem(KEY,JSON.stringify(state));render()}
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1900)}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -31,7 +31,8 @@ function dateTasks(d){return state.tasks.filter(t=>t.date===d)}
 function render(){const d=today(),ts=dateTasks(d),done=ts.filter(t=>t.done).length;const habitDone=(state.habits[d]||[]).length;const pct=Math.round((done+habitDone)/(ts.length+habits.length)*100)||0;$('#progressPct').textContent=pct+'%';$('#progressCount').textContent=`${done+habitDone} of ${ts.length+habits.length} tasks & habits complete` ;$('#progressBar').style.width=pct+'%';$('#dateLine').textContent=dateFmt(d);$('#todayLabel').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long'}).toUpperCase();const hour=new Date().getHours();$('#greeting').textContent=hour<12?'Build yourself.':hour<17?'Keep your direction.':'Finish with intention.';
 const weekday=new Date(d+'T12:00:00').getDay();
 const blocks=(state.routineBlocks||[]).filter(x=>x.repeat==='daily'||(x.repeat==='weekdays'&&weekday>=1&&weekday<=5)||(x.repeat==='weekends'&&(weekday===0||weekday===6))||(x.repeat==='once'&&x.date===d));
-const dayClasses=state.classes.filter(c=>c.date===d).sort((a,b)=>a.start.localeCompare(b.start));
+const academicForDay=(state.academicEvents||[]).filter(e=>e.type==='class'&&((e.repeat==='weekly'&&new Date(d+'T12:00:00').getDay()===Number(e.weekday)&&d>=e.date)||(e.repeat!=='weekly'&&e.date===d))).map(e=>({id:e.id,title:e.title,start:e.start||'09:00',end:e.end||'10:00',date:d,venue:e.venue,academic:true}));
+const dayClasses=state.classes.filter(c=>c.date===d).concat(academicForDay).sort((a,b)=>a.start.localeCompare(b.start));
 const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
 const fromMinutes=n=>String(Math.floor(n/60)%24).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 const isWake=x=>/wake\s*up/i.test(x.title||'');
@@ -78,11 +79,162 @@ const goals=[['Academic excellence','History Honours at Ramjas, strong historica
 const month=d.slice(0,7),ex=state.expenses.filter(e=>e.date.startsWith(month));$('#monthSpend').textContent='₹'+ex.reduce((a,b)=>a+b.amount,0).toLocaleString('en-IN');
 const last7=Array.from({length:7},(_,i)=>{const x=new Date();x.setDate(x.getDate()-6+i);return x.toLocaleDateString('en-CA')});const weeklyHabit=last7.reduce((n,day)=>n+(state.habits[day]||[]).length,0);const weeklyTasks=state.tasks.filter(t=>last7.includes(t.date)&&t.done).length;const monthStudy=state.study.filter(s=>s.date.startsWith(month)).reduce((n,s)=>n+s.minutes,0);const dayBars=last7.map(day=>({day:day.slice(8),v:(state.habits[day]||[]).length}));$('#analytics').innerHTML=`<article class="analytics-card"><span>Habits completed · last 7 days</span><strong>${weeklyHabit}</strong><div class="bars">${dayBars.map(x=>`<i style="height:${Math.max(4,x.v/12*100)}%" title="${x.v} habits"></i>`).join('')}</div><div class="bars">${dayBars.map(x=>`<em>${x.day}</em>`).join('')}</div></article><article class="analytics-card"><span>Tasks completed · last 7 days</span><strong>${weeklyTasks}</strong><small class="muted">Across your dated task list</small></article><article class="analytics-card"><span>Study time · this month</span><strong>${(monthStudy/60).toFixed(1)}h</strong><small class="muted">Logged study sessions</small></article><article class="analytics-card"><span>Expenses · this month</span><strong>₹${ex.reduce((a,b)=>a+b.amount,0).toLocaleString('en-IN')}</strong><small class="muted">Recorded spending</small></article>`;$('#expenseList').innerHTML=ex.sort((a,b)=>b.date.localeCompare(a.date)).map(e=>`<div class="task-row"><div class="task-copy"><b>${esc(e.title)}</b><small>${esc(e.category)} · ${e.date}</small></div><strong>₹${e.amount.toLocaleString('en-IN')}</strong><button class="delete" data-delete-expense="${e.id}">×</button></div>`).join('')||'<p class="muted">No expenses logged this month.</p>';
 const j=state.journals[d]||{};$('#mood').value=j.mood||'Neutral';$('#energy').value=j.energy||5;$('#energyValue').textContent=($('#energy').value)+'/10';$('#dailyNote').value=j.note||'';$('#wentWell').value=j.wentWell||'';$('#improve').value=j.improve||'';$('#tomorrow').value=j.tomorrow||'';
+renderAcademic();
 }
 function taskHTML(t){return `<div class="task-row ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div class="task-copy"><b>${esc(t.title)}</b><small>${esc(t.area)} · ${t.date}</small></div><span class="tag">${esc(t.priority)}</span><button class="delete" data-delete-task="${t.id}">×</button></div>`}
 function switchTab(tab){$$('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+tab));window.scrollTo({top:0,behavior:'smooth'})}
 $$('.tab').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));$$('[data-jump]').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.jump)));
 $('#taskForm').addEventListener('submit',e=>{e.preventDefault();state.tasks.push({id:crypto.randomUUID(),title:$('#taskName').value.trim(),area:$('#taskArea').value,priority:$('#taskPriority').value,date:$('#taskDate').value||today(),done:false});e.target.reset();
+
+// Academic Command Centre. Documents are parsed on-device where possible; user reviews every candidate.
+const dayNames=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function escAcademic(v){return esc(v==null?'':String(v))}
+function renderAcademic(){
+  if(!$('#academicEvents'))return;
+  const events=(state.academicEvents||[]).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.start||'').localeCompare(b.start||''));
+  $('#academicEvents').innerHTML=events.map(e=>`<div class="task-row"><div class="task-copy"><b>${escAcademic(e.title)}</b><small>${escAcademic(e.type)} · ${escAcademic(e.date)} ${e.start?'· '+escAcademic(e.start):''}${e.end?'–'+escAcademic(e.end):''}${e.repeat==='weekly'?' · Weekly':''}${e.venue?' · '+escAcademic(e.venue):''}</small>${e.notes?`<small>${escAcademic(e.notes.slice(0,180))}</small>`:''}</div><button class="delete" data-delete-academic="${e.id}">×</button></div>`).join('')||'<p class="muted">No confirmed academic events yet. Upload a document or add an event manually.</p>';
+  const d=today(), todays=events.filter(e=>(e.repeat==='weekly'&&new Date(d+'T12:00:00').getDay()===Number(e.weekday)&&d>=e.date)||(e.repeat!=='weekly'&&e.date===d));
+  $('#academicToday').innerHTML=todays.map(e=>`<div class="task-row"><div class="task-copy"><b>${escAcademic(e.title)}</b><small>${escAcademic(e.type)} · ${e.start||'Time not set'}${e.end?'–'+e.end:''}</small></div></div>`).join('')||'<p class="muted">No academic events recorded for today.</p>';
+  const upcoming=events.filter(e=>e.type==='exam'&&e.date>=d).sort((a,b)=>a.date.localeCompare(b.date))[0];
+  $('#examPlanSummary').textContent=upcoming?`Next exam: ${upcoming.title} on ${upcoming.date}. Preparation tasks can be generated from its date and syllabus notes.`:'Add an examination to generate a preparation plan.';
+}
+function addAcademicEvent(item){
+  const e={id:crypto.randomUUID(),type:item.type||'other',title:(item.title||'').trim(),date:item.date||today(),start:item.start||'',end:item.end||'',venue:item.venue||'',repeat:item.repeat||'once',weekday:item.weekday??'1',notes:item.notes||'',source:item.source||'manual'};
+  if(!e.title||!e.date)return false;
+  state.academicEvents.push(e);return true;
+}
+$('#academicEventForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const ok=addAcademicEvent({type:$('#academicType').value,title:$('#academicTitle').value,date:$('#academicDate').value,start:$('#academicStart').value,end:$('#academicEnd').value,venue:$('#academicVenue').value,repeat:$('#academicRepeat').value,weekday:$('#academicWeekday').value,notes:$('#academicNotes').value});
+  if(!ok){toast('Enter an event title and date');return}
+  const added=state.academicEvents[state.academicEvents.length-1];
+  if(added.type==='assignment'){
+    const key=`assignment:${added.id}`;
+    if(!state.tasks.some(t=>t.sourceKey===key))state.tasks.push({id:crypto.randomUUID(),title:`Submit: ${added.title}`,area:'Academics',priority:'High',date:added.date,done:false,sourceKey:key});
+  }
+  e.target.reset();$('#academicDate').value=today();save();if(added.type==='exam')generateExamTasks();toast('Academic event added');
+});
+$('#academicFiles').addEventListener('change',async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  const status=$('#academicUploadStatus'),out=$('#academicExtracted');out.innerHTML='';
+  for(const file of files){
+    status.textContent=`Reading ${file.name}…`;
+    try{
+      const text=await extractAcademicFile(file);
+      const doc={id:crypto.randomUUID(),name:file.name,type:file.type||file.name.split('.').pop(),uploadedAt:new Date().toISOString(),text:text.slice(0,60000)};
+      state.academicDocuments.push(doc);
+      const preview=text.slice(0,5000);
+      const card=document.createElement('article');card.className='academic-document';
+      const heading=document.createElement('b');heading.textContent=file.name;card.appendChild(heading);
+      const info=document.createElement('p');info.className='muted';info.textContent=`Extracted ${text.length} characters. Review the text below, then add each confirmed class, exam or deadline using the form.`;card.appendChild(info);
+      const pre=document.createElement('pre');pre.className='academic-preview';pre.textContent=preview||'No readable text found. For scanned PDFs or images, check that OCR loaded and try again.';card.appendChild(pre);
+      const btn=document.createElement('button');btn.className='secondary';btn.textContent='Use document text as event notes';btn.addEventListener('click',()=>{$('#academicNotes').value=preview.slice(0,4000);$('#academicTitle').focus();});card.appendChild(btn);
+      out.appendChild(card);
+      const candidates=suggestAcademicCandidates(text,file.name);
+      if(candidates.length){
+        const review=document.createElement('div');review.className='academic-document';
+        const label=document.createElement('b');label.textContent=`Suggested calendar entries (${candidates.length}) · review each before adding`;review.appendChild(label);
+        candidates.slice(0,30).forEach((candidate,index)=>{
+          const row=document.createElement('div');row.className='candidate-row';
+          row.innerHTML=`<label>Type<select data-candidate-type="${index}"><option value="class" ${candidate.type==='class'?'selected':''}>Class</option><option value="exam" ${candidate.type==='exam'?'selected':''}>Exam</option><option value="assignment" ${candidate.type==='assignment'?'selected':''}>Assignment</option><option value="internal">Internal</option><option value="practical">Practical</option><option value="other">Other</option></select></label><label>Subject / event<input data-candidate-title="${index}" value="${escAcademic(candidate.title)}"></label><label>Date<input type="date" data-candidate-date="${index}" value="${candidate.date}"></label><label>Start<input type="time" data-candidate-start="${index}" value="${candidate.start||''}"></label><label>End<input type="time" data-candidate-end="${index}" value="${candidate.end||''}"></label>`;
+          const add=document.createElement('button');add.className='secondary';add.textContent='Confirm this entry';add.addEventListener('click',()=>{
+            const title=row.querySelector(`[data-candidate-title="${index}"]`).value.trim();
+            const date=row.querySelector(`[data-candidate-date="${index}"]`).value;
+            if(!title||!date){toast('Check the subject and date before confirming');return}
+            const type=row.querySelector(`[data-candidate-type="${index}"]`).value;
+            addAcademicEvent({type,title,date,start:row.querySelector(`[data-candidate-start="${index}"]`).value,end:row.querySelector(`[data-candidate-end="${index}"]`).value,source:file.name,notes:''});
+            if(type==='assignment'){const ev=state.academicEvents[state.academicEvents.length-1];state.tasks.push({id:crypto.randomUUID(),title:`Submit: ${title}`,area:'Academics',priority:'High',date,done:false,sourceKey:`assignment:${ev.id}`})}
+            save();if(type==='exam')generateExamTasks();row.remove();toast('Confirmed and added to academic calendar');
+          });row.appendChild(add);review.appendChild(row);
+        });
+        out.appendChild(review);
+      }
+    }catch(err){const p=document.createElement('p');p.className='muted';p.textContent=`Could not read ${file.name}: ${err.message||err}`;out.appendChild(p)}
+  }
+  save();status.textContent=`Finished reading ${files.length} document(s). Review extracted text and manually confirm each calendar entry.`;e.target.value='';
+});
+function suggestAcademicCandidates(text,filename){
+  const lines=text.split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const out=[],seen=new Set();
+  const dateRe=/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})\b|\b(20\d{2})-(\d{2})-(\d{2})\b/;
+  const timeRe=/\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*(AM|PM)?\b/ig;
+  for(const line of lines){
+    const dm=line.match(dateRe);if(!dm)continue;
+    let date='';
+    if(dm[4])date=`${dm[4]}-${dm[5]}-${dm[6]}`;
+    else {let day=Number(dm[1]),month=Number(dm[2]),year=Number(dm[3]);if(day<=12&&month>12)[day,month]=[month,day];date=`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`}
+    const valid=new Date(date+'T12:00:00');if(Number.isNaN(valid.getTime())||valid.getFullYear()<2020)continue;
+    const times=[...line.matchAll(timeRe)].map(m=>{let h=Number(m[1]),min=Number(m[2]),ap=(m[3]||'').toUpperCase();if(ap==='PM'&&h<12)h+=12;if(ap==='AM'&&h===12)h=0;return `${String(h).padStart(2,'0')}:${String(min).padStart(2,'0')}`});
+    let title=line.replace(dateRe,' ').replace(timeRe,' ').replace(/[|,;:–—-]+/g,' ').trim();
+    title=title.replace(/\s+/g,' ').slice(0,100)||filename.replace(/\.[^.]+$/,'');
+    const lower=line.toLowerCase();
+    const type=/exam|examination|paper|semester|end term|theory/i.test(lower)?'exam':/assignment|submission|submit|due date|deadline/i.test(lower)?'assignment':/lecture|class|tutorial|period|room|venue/i.test(lower)?'class':'other';
+    const key=[date,times[0]||'',times[1]||'',title.toLowerCase()].join('|');
+    if(!seen.has(key)){seen.add(key);out.push({date,start:times[0]||'',end:times[1]||'',title,type})}
+  }
+  return out;
+}
+async function extractAcademicFile(file){
+  const ext=file.name.toLowerCase().split('.').pop();
+  if(ext==='txt'||ext==='csv')return await file.text();
+  const buf=await file.arrayBuffer();
+  if(ext==='pdf'){
+    if(!window.pdfjsLib)throw Error('PDF parser did not load. Check internet and reload.');
+    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf=await pdfjsLib.getDocument({data:buf}).promise;let result='';
+    for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i);const content=await page.getTextContent();result+=content.items.map(x=>x.str).join(' ')+'\\n'}
+    if(result.trim().length<80)throw Error('This appears to be a scanned PDF. Convert pages to images or upload screenshots for OCR.');
+    return result;
+  }
+  if(ext==='docx'){
+    if(!window.mammoth)throw Error('Word parser did not load. Check internet and reload.');
+    const r=await mammoth.extractRawText({arrayBuffer:buf});return r.value;
+  }
+  if(ext==='xlsx'||ext==='xls'){
+    if(!window.XLSX)throw Error('Excel parser did not load. Check internet and reload.');
+    const wb=XLSX.read(buf,{type:'array'});return wb.SheetNames.map(n=>'SHEET: '+n+'\\n'+XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\\n\\n');
+  }
+  if(['png','jpg','jpeg','webp'].includes(ext)){
+    if(!window.Tesseract)throw Error('OCR engine did not load. Check internet and reload.');
+    const result=await Tesseract.recognize(file,'eng');return result.data.text;
+  }
+  throw Error('Unsupported file type. Use PDF, image, XLS/XLSX, DOCX, CSV or TXT.');
+}
+function generateExamTasks(){
+  const exams=(state.academicEvents||[]).filter(e=>e.type==='exam'&&e.date>=today());
+  let made=0;
+  exams.forEach(ex=>{
+    const examDate=new Date(ex.date+'T12:00:00');
+    const days=Math.max(1,Math.ceil((examDate-new Date(today()+'T12:00:00'))/86400000));
+    const title=ex.title;
+    const checkpoints=[14,7,3,1].filter(n=>days>=n);
+    checkpoints.forEach(n=>{
+      const d=new Date(examDate);d.setDate(d.getDate()-n);const date=d.toLocaleDateString('en-CA');
+      const key=`exam:${ex.id}:${n}`;
+      if(!state.tasks.some(t=>t.sourceKey===key)){
+        state.tasks.push({id:crypto.randomUUID(),title:`${title}: ${n}-day revision checkpoint`,area:'Academics',priority:n<=3?'High':'Normal',date,done:false,sourceKey:key});made++;
+      }
+    });
+    const topics=(ex.notes||'').split(/[\\n,;•]+/).map(x=>x.trim()).filter(x=>x.length>3&&x.length<100);
+    if(topics.length){
+      const prepDays=Math.max(1,Math.min(days-1,topics.length));
+      topics.slice(0,prepDays).forEach((topic,i)=>{
+        const d=new Date(today()+'T12:00:00');d.setDate(d.getDate()+i);
+        const date=d.toLocaleDateString('en-CA'),key=`examtopic:${ex.id}:${i}`;
+        if(!state.tasks.some(t=>t.sourceKey===key)){
+          state.tasks.push({id:crypto.randomUUID(),title:`Revise ${topic} for ${title}`,area:'Academics',priority:'High',date,done:false,sourceKey:key});made++;
+        }
+      });
+    }
+  });
+  save();toast(`${made} exam preparation task(s) created`);
+}
+$('#generateExamTasks').addEventListener('click',generateExamTasks);
+document.addEventListener('click',e=>{
+  const del=e.target.closest('[data-delete-academic]');
+  if(del){const id=del.dataset.deleteAcademic;state.academicEvents=state.academicEvents.filter(x=>x.id!==id);state.classes=state.classes.filter(x=>x.id!==id);save();toast('Academic event removed')}
+});
+
 // Timer studio: persisted against wall-clock time so refreshes do not reset a running timer.
 const TIMER_KEY=KEY+':timer-v1';
 let timerState=null, timerTick=null;
@@ -189,6 +341,156 @@ document.addEventListener('change',e=>{if(e.target.matches('[data-task]')){const
 document.addEventListener('click',e=>{const edit=e.target.closest('[data-edit-routine]');if(edit){const x=state.routineBlocks.find(r=>r.id===edit.dataset.editRoutine);if(!x)return;editingRoutineId=x.id;$('#routineTitle').value=x.title;$('#routineDescription').value=x.description||'';$('#routineStart').value=x.start;$('#routineEnd').value=x.end;$('#routineRepeat').value=x.repeat||'daily';$('#routineDate').value=x.date||today();$('#routineDateWrap').classList.toggle('hidden',x.repeat!=='once');$('#routineDynamic').checked=!!x.dynamicCollege;$('#routineSave').textContent='Save changes';$('#routineCancel').classList.remove('hidden');switchTab('planner');$('#routineForm').scrollIntoView({behavior:'smooth',block:'center'});return}const b=e.target.closest('[data-delete-task],[data-delete-class],[data-delete-study],[data-delete-expense],[data-delete-routine]');if(!b)return;if(b.dataset.deleteRoutine){state.routineBlocks=state.routineBlocks.filter(x=>x.id!==b.dataset.deleteRoutine);save();toast('Routine block removed');return;}if(b.dataset.deleteTask)state.tasks=state.tasks.filter(x=>x.id!==b.dataset.deleteTask);if(b.dataset.deleteClass)state.classes=state.classes.filter(x=>x.id!==b.dataset.deleteClass);if(b.dataset.deleteStudy)state.study=state.study.filter(x=>x.id!==b.dataset.deleteStudy);if(b.dataset.deleteExpense)state.expenses=state.expenses.filter(x=>x.id!==b.dataset.deleteExpense);save();toast('Item removed')});
 $$('.filter').forEach(b=>b.addEventListener('click',()=>{activeFilter=b.dataset.filter;$$('.filter').forEach(x=>x.classList.toggle('active',x===b));render()}));
 
+
+// Academic Command Centre. Documents are parsed on-device where possible; user reviews every candidate.
+const dayNames=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+function escAcademic(v){return esc(v==null?'':String(v))}
+function renderAcademic(){
+  if(!$('#academicEvents'))return;
+  const events=(state.academicEvents||[]).slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.start||'').localeCompare(b.start||''));
+  $('#academicEvents').innerHTML=events.map(e=>`<div class="task-row"><div class="task-copy"><b>${escAcademic(e.title)}</b><small>${escAcademic(e.type)} · ${escAcademic(e.date)} ${e.start?'· '+escAcademic(e.start):''}${e.end?'–'+escAcademic(e.end):''}${e.repeat==='weekly'?' · Weekly':''}${e.venue?' · '+escAcademic(e.venue):''}</small>${e.notes?`<small>${escAcademic(e.notes.slice(0,180))}</small>`:''}</div><button class="delete" data-delete-academic="${e.id}">×</button></div>`).join('')||'<p class="muted">No confirmed academic events yet. Upload a document or add an event manually.</p>';
+  const d=today(), todays=events.filter(e=>(e.repeat==='weekly'&&new Date(d+'T12:00:00').getDay()===Number(e.weekday)&&d>=e.date)||(e.repeat!=='weekly'&&e.date===d));
+  $('#academicToday').innerHTML=todays.map(e=>`<div class="task-row"><div class="task-copy"><b>${escAcademic(e.title)}</b><small>${escAcademic(e.type)} · ${e.start||'Time not set'}${e.end?'–'+e.end:''}</small></div></div>`).join('')||'<p class="muted">No academic events recorded for today.</p>';
+  const upcoming=events.filter(e=>e.type==='exam'&&e.date>=d).sort((a,b)=>a.date.localeCompare(b.date))[0];
+  $('#examPlanSummary').textContent=upcoming?`Next exam: ${upcoming.title} on ${upcoming.date}. Preparation tasks can be generated from its date and syllabus notes.`:'Add an examination to generate a preparation plan.';
+}
+function addAcademicEvent(item){
+  const e={id:crypto.randomUUID(),type:item.type||'other',title:(item.title||'').trim(),date:item.date||today(),start:item.start||'',end:item.end||'',venue:item.venue||'',repeat:item.repeat||'once',weekday:item.weekday??'1',notes:item.notes||'',source:item.source||'manual'};
+  if(!e.title||!e.date)return false;
+  state.academicEvents.push(e);return true;
+}
+$('#academicEventForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const ok=addAcademicEvent({type:$('#academicType').value,title:$('#academicTitle').value,date:$('#academicDate').value,start:$('#academicStart').value,end:$('#academicEnd').value,venue:$('#academicVenue').value,repeat:$('#academicRepeat').value,weekday:$('#academicWeekday').value,notes:$('#academicNotes').value});
+  if(!ok){toast('Enter an event title and date');return}
+  const added=state.academicEvents[state.academicEvents.length-1];
+  if(added.type==='assignment'){
+    const key=`assignment:${added.id}`;
+    if(!state.tasks.some(t=>t.sourceKey===key))state.tasks.push({id:crypto.randomUUID(),title:`Submit: ${added.title}`,area:'Academics',priority:'High',date:added.date,done:false,sourceKey:key});
+  }
+  e.target.reset();$('#academicDate').value=today();save();if(added.type==='exam')generateExamTasks();toast('Academic event added');
+});
+$('#academicFiles').addEventListener('change',async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  const status=$('#academicUploadStatus'),out=$('#academicExtracted');out.innerHTML='';
+  for(const file of files){
+    status.textContent=`Reading ${file.name}…`;
+    try{
+      const text=await extractAcademicFile(file);
+      const doc={id:crypto.randomUUID(),name:file.name,type:file.type||file.name.split('.').pop(),uploadedAt:new Date().toISOString(),text:text.slice(0,60000)};
+      state.academicDocuments.push(doc);
+      const preview=text.slice(0,5000);
+      const card=document.createElement('article');card.className='academic-document';
+      const heading=document.createElement('b');heading.textContent=file.name;card.appendChild(heading);
+      const info=document.createElement('p');info.className='muted';info.textContent=`Extracted ${text.length} characters. Review the text below, then add each confirmed class, exam or deadline using the form.`;card.appendChild(info);
+      const pre=document.createElement('pre');pre.className='academic-preview';pre.textContent=preview||'No readable text found. For scanned PDFs or images, check that OCR loaded and try again.';card.appendChild(pre);
+      const btn=document.createElement('button');btn.className='secondary';btn.textContent='Use document text as event notes';btn.addEventListener('click',()=>{$('#academicNotes').value=preview.slice(0,4000);$('#academicTitle').focus();});card.appendChild(btn);
+      out.appendChild(card);
+      const candidates=suggestAcademicCandidates(text,file.name);
+      if(candidates.length){
+        const review=document.createElement('div');review.className='academic-document';
+        const label=document.createElement('b');label.textContent=`Suggested calendar entries (${candidates.length}) · review each before adding`;review.appendChild(label);
+        candidates.slice(0,30).forEach((candidate,index)=>{
+          const row=document.createElement('div');row.className='candidate-row';
+          row.innerHTML=`<label>Type<select data-candidate-type="${index}"><option value="class" ${candidate.type==='class'?'selected':''}>Class</option><option value="exam" ${candidate.type==='exam'?'selected':''}>Exam</option><option value="assignment" ${candidate.type==='assignment'?'selected':''}>Assignment</option><option value="internal">Internal</option><option value="practical">Practical</option><option value="other">Other</option></select></label><label>Subject / event<input data-candidate-title="${index}" value="${escAcademic(candidate.title)}"></label><label>Date<input type="date" data-candidate-date="${index}" value="${candidate.date}"></label><label>Start<input type="time" data-candidate-start="${index}" value="${candidate.start||''}"></label><label>End<input type="time" data-candidate-end="${index}" value="${candidate.end||''}"></label>`;
+          const add=document.createElement('button');add.className='secondary';add.textContent='Confirm this entry';add.addEventListener('click',()=>{
+            const title=row.querySelector(`[data-candidate-title="${index}"]`).value.trim();
+            const date=row.querySelector(`[data-candidate-date="${index}"]`).value;
+            if(!title||!date){toast('Check the subject and date before confirming');return}
+            const type=row.querySelector(`[data-candidate-type="${index}"]`).value;
+            addAcademicEvent({type,title,date,start:row.querySelector(`[data-candidate-start="${index}"]`).value,end:row.querySelector(`[data-candidate-end="${index}"]`).value,source:file.name,notes:''});
+            if(type==='assignment'){const ev=state.academicEvents[state.academicEvents.length-1];state.tasks.push({id:crypto.randomUUID(),title:`Submit: ${title}`,area:'Academics',priority:'High',date,done:false,sourceKey:`assignment:${ev.id}`})}
+            save();if(type==='exam')generateExamTasks();row.remove();toast('Confirmed and added to academic calendar');
+          });row.appendChild(add);review.appendChild(row);
+        });
+        out.appendChild(review);
+      }
+    }catch(err){const p=document.createElement('p');p.className='muted';p.textContent=`Could not read ${file.name}: ${err.message||err}`;out.appendChild(p)}
+  }
+  save();status.textContent=`Finished reading ${files.length} document(s). Review extracted text and manually confirm each calendar entry.`;e.target.value='';
+});
+function suggestAcademicCandidates(text,filename){
+  const lines=text.split(/\r?\n/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean);
+  const out=[],seen=new Set();
+  const dateRe=/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})\b|\b(20\d{2})-(\d{2})-(\d{2})\b/;
+  const timeRe=/\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*(AM|PM)?\b/ig;
+  for(const line of lines){
+    const dm=line.match(dateRe);if(!dm)continue;
+    let date='';
+    if(dm[4])date=`${dm[4]}-${dm[5]}-${dm[6]}`;
+    else {let day=Number(dm[1]),month=Number(dm[2]),year=Number(dm[3]);if(day<=12&&month>12)[day,month]=[month,day];date=`${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`}
+    const valid=new Date(date+'T12:00:00');if(Number.isNaN(valid.getTime())||valid.getFullYear()<2020)continue;
+    const times=[...line.matchAll(timeRe)].map(m=>{let h=Number(m[1]),min=Number(m[2]),ap=(m[3]||'').toUpperCase();if(ap==='PM'&&h<12)h+=12;if(ap==='AM'&&h===12)h=0;return `${String(h).padStart(2,'0')}:${String(min).padStart(2,'0')}`});
+    let title=line.replace(dateRe,' ').replace(timeRe,' ').replace(/[|,;:–—-]+/g,' ').trim();
+    title=title.replace(/\s+/g,' ').slice(0,100)||filename.replace(/\.[^.]+$/,'');
+    const lower=line.toLowerCase();
+    const type=/exam|examination|paper|semester|end term|theory/i.test(lower)?'exam':/assignment|submission|submit|due date|deadline/i.test(lower)?'assignment':/lecture|class|tutorial|period|room|venue/i.test(lower)?'class':'other';
+    const key=[date,times[0]||'',times[1]||'',title.toLowerCase()].join('|');
+    if(!seen.has(key)){seen.add(key);out.push({date,start:times[0]||'',end:times[1]||'',title,type})}
+  }
+  return out;
+}
+async function extractAcademicFile(file){
+  const ext=file.name.toLowerCase().split('.').pop();
+  if(ext==='txt'||ext==='csv')return await file.text();
+  const buf=await file.arrayBuffer();
+  if(ext==='pdf'){
+    if(!window.pdfjsLib)throw Error('PDF parser did not load. Check internet and reload.');
+    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const pdf=await pdfjsLib.getDocument({data:buf}).promise;let result='';
+    for(let i=1;i<=pdf.numPages;i++){const page=await pdf.getPage(i);const content=await page.getTextContent();result+=content.items.map(x=>x.str).join(' ')+'\\n'}
+    if(result.trim().length<80)throw Error('This appears to be a scanned PDF. Convert pages to images or upload screenshots for OCR.');
+    return result;
+  }
+  if(ext==='docx'){
+    if(!window.mammoth)throw Error('Word parser did not load. Check internet and reload.');
+    const r=await mammoth.extractRawText({arrayBuffer:buf});return r.value;
+  }
+  if(ext==='xlsx'||ext==='xls'){
+    if(!window.XLSX)throw Error('Excel parser did not load. Check internet and reload.');
+    const wb=XLSX.read(buf,{type:'array'});return wb.SheetNames.map(n=>'SHEET: '+n+'\\n'+XLSX.utils.sheet_to_csv(wb.Sheets[n])).join('\\n\\n');
+  }
+  if(['png','jpg','jpeg','webp'].includes(ext)){
+    if(!window.Tesseract)throw Error('OCR engine did not load. Check internet and reload.');
+    const result=await Tesseract.recognize(file,'eng');return result.data.text;
+  }
+  throw Error('Unsupported file type. Use PDF, image, XLS/XLSX, DOCX, CSV or TXT.');
+}
+function generateExamTasks(){
+  const exams=(state.academicEvents||[]).filter(e=>e.type==='exam'&&e.date>=today());
+  let made=0;
+  exams.forEach(ex=>{
+    const examDate=new Date(ex.date+'T12:00:00');
+    const days=Math.max(1,Math.ceil((examDate-new Date(today()+'T12:00:00'))/86400000));
+    const title=ex.title;
+    const checkpoints=[14,7,3,1].filter(n=>days>=n);
+    checkpoints.forEach(n=>{
+      const d=new Date(examDate);d.setDate(d.getDate()-n);const date=d.toLocaleDateString('en-CA');
+      const key=`exam:${ex.id}:${n}`;
+      if(!state.tasks.some(t=>t.sourceKey===key)){
+        state.tasks.push({id:crypto.randomUUID(),title:`${title}: ${n}-day revision checkpoint`,area:'Academics',priority:n<=3?'High':'Normal',date,done:false,sourceKey:key});made++;
+      }
+    });
+    const topics=(ex.notes||'').split(/[\\n,;•]+/).map(x=>x.trim()).filter(x=>x.length>3&&x.length<100);
+    if(topics.length){
+      const prepDays=Math.max(1,Math.min(days-1,topics.length));
+      topics.slice(0,prepDays).forEach((topic,i)=>{
+        const d=new Date(today()+'T12:00:00');d.setDate(d.getDate()+i);
+        const date=d.toLocaleDateString('en-CA'),key=`examtopic:${ex.id}:${i}`;
+        if(!state.tasks.some(t=>t.sourceKey===key)){
+          state.tasks.push({id:crypto.randomUUID(),title:`Revise ${topic} for ${title}`,area:'Academics',priority:'High',date,done:false,sourceKey:key});made++;
+        }
+      });
+    }
+  });
+  save();toast(`${made} exam preparation task(s) created`);
+}
+$('#generateExamTasks').addEventListener('click',generateExamTasks);
+document.addEventListener('click',e=>{
+  const del=e.target.closest('[data-delete-academic]');
+  if(del){const id=del.dataset.deleteAcademic;state.academicEvents=state.academicEvents.filter(x=>x.id!==id);state.classes=state.classes.filter(x=>x.id!==id);save();toast('Academic event removed')}
+});
+
 // Timer studio: persisted against wall-clock time so refreshes do not reset a running timer.
 const TIMER_KEY=KEY+':timer-v1';
 let timerState=null, timerTick=null;
@@ -273,4 +575,4 @@ $('#usageRefresh').addEventListener('click',refreshUsage);
 $('#usagePermission').addEventListener('click',()=>{const r=nativeCall('openUsageAccessSettings');if(r===null)toast('Open the Android companion app to grant Usage Access')});
 if(window.NikhilNative){$('#nativeTimerStatus').textContent='Android companion connected';$('#usageConnection').textContent='Android companion connected'}
 
-$('#taskDate').value=today();$('#classDate').value=today();$('#studyDate').value=today();$('#expenseDate').value=today();$('#selectedDate').value=today();render();if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+$('#taskDate').value=today();if($('#academicDate'))$('#academicDate').value=today();$('#classDate').value=today();$('#studyDate').value=today();$('#expenseDate').value=today();$('#selectedDate').value=today();render();if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
