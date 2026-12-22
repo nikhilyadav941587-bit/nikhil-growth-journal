@@ -1,78 +1,499 @@
-name: Build NIKHIL Android companion
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const KEY='nikhil-growth-journal-v1';
+const USAGE_CACHE_KEY=KEY+':usage-cache-v1';
 
-on:
-  workflow_dispatch:
-  push:
-    paths:
-      - "android-companion-source.zip"
-      - ".github/workflows/android-build.yml"
+function formatUsageTime(ms){
+  const minutes=Math.max(0,Math.round((Number(ms)||0)/60000));
+  return minutes>=60?`${Math.floor(minutes/60)}h ${minutes%60}m`:`${minutes}m`;
+}
+function setDashboardScreenTime(ms){
+  const chip=$('#wellScreenTime');
+  if(chip)chip.textContent=formatUsageTime(ms);
+}
+function restoreDashboardScreenTime(){
+  try{
+    const cached=JSON.parse(localStorage.getItem(USAGE_CACHE_KEY)||'null');
+    if(cached&&cached.date===today()&&Number.isFinite(cached.totalTimeMs)){
+      setDashboardScreenTime(cached.totalTimeMs);
+    }
+  }catch(e){}
+}
 
-jobs:
-  build-debug-apk:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+const today=()=>new Date().toLocaleDateString('en-CA');
+const dateFmt=d=>new Date(d+'T12:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+const defaultRoutine=()=>[
+{id:'r1',start:'07:00',end:'07:30',title:'Wake up',description:'Water, hygiene, make bed and get ready',repeat:'daily'},
+{id:'r2',start:'07:30',end:'08:30',title:'Movement & breakfast',description:'Walk / strength work and a proper breakfast',repeat:'daily'},
+{id:'r3',start:'08:30',end:'09:00',title:'Prepare for the day',description:'Check timetable, pack and commute',repeat:'weekdays'},
+{id:'r4',start:'09:00',end:'14:00',title:'College / academic block',description:'Flexible placeholder. Actual classes replace this block when entered in Planner.',repeat:'weekdays',dynamicCollege:true},
+{id:'r5',start:'14:00',end:'15:00',title:'Reset & lunch',description:'Meal, short rest and transition',repeat:'daily'},
+{id:'r6',start:'15:00',end:'16:30',title:'UPSC foundation',description:'Protected concept study block',repeat:'daily'},
+{id:'r7',start:'16:30',end:'17:15',title:'Current affairs & revision',description:'News analysis, notes or spaced revision',repeat:'daily'},
+{id:'r8',start:'17:15',end:'18:00',title:'Reading / critical thinking',description:'Independent reading and one written reflection',repeat:'daily'},
+{id:'r9',start:'18:00',end:'19:00',title:'Exercise / personal errands',description:'If not completed in the morning',repeat:'daily'},
+{id:'r10',start:'19:00',end:'20:00',title:'Creative work',description:'Poetry, SiyasataurSoch or ChandAurShayari',repeat:'daily'},
+{id:'r11',start:'20:00',end:'21:00',title:'Dinner & personal time',description:'Rest and connect without compulsive phone use',repeat:'daily'},
+{id:'r12',start:'21:00',end:'22:00',title:'Academic catch-up',description:'Assignments, History reading or pending tasks',repeat:'daily'},
+{id:'r13',start:'22:00',end:'22:30',title:'Daily review',description:'Journal, expenses and plan tomorrow',repeat:'daily'},
+{id:'r14',start:'22:30',end:'23:00',title:'Wind down',description:'Reduce screens and prepare for sleep',repeat:'daily'},
+{id:'r15',start:'23:00',end:'23:00',title:'Sleep',description:'Target bedtime',repeat:'daily'}
+];
 
-      - name: Locate Android SDK and install packages
-        shell: bash
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "Android SDK root: $SDK_ROOT"
+const defaultState=()=>({
+  tasks:[],habits:{},classes:[],study:[],expenses:[],
+  wellbeing:{},journals:{},routineBlocks:defaultRoutine(),
+  settings:{wake:'07:00',sleep:'23:00'},
+  academicEvents:[],academicDocuments:[]
+});
 
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager was not found under $SDK_ROOT/cmdline-tools"
-            find "$SDK_ROOT" -maxdepth 6 -type f -name sdkmanager -print 2>/dev/null || true
-            exit 1
-          fi
+let state=load();
+let activeFilter='all';
 
-          echo "Using sdkmanager: $SDKMANAGER"
+function load(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(KEY)||'{}');
+    return {
+      ...defaultState(),
+      ...saved,
+      routineBlocks:Array.isArray(saved.routineBlocks)?saved.routineBlocks:defaultRoutine(),
+      academicEvents:Array.isArray(saved.academicEvents)?saved.academicEvents:[],
+      academicDocuments:Array.isArray(saved.academicDocuments)?saved.academicDocuments:[]
+    };
+  }catch{
+    return defaultState();
+  }
+}
 
-          # Capture sdkmanager's exit code, not the expected SIGPIPE from yes.
-          set +e
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
-          SDKMANAGER_STATUS=${PIPESTATUS[1]}
-          set -e
-          if [ "$SDKMANAGER_STATUS" -ne 0 ]; then
-            echo "sdkmanager --licenses failed with exit code $SDKMANAGER_STATUS"
-            exit "$SDKMANAGER_STATUS"
-          fi
+function save(){
+  localStorage.setItem(KEY,JSON.stringify(state));
+  render();
+}
 
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+function toast(msg){
+  const t=$('#toast');
+  if(!t)return;
+  t.textContent=msg;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),1900);
+}
 
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+function esc(s){
+  return String(s).replace(/[&<>"']/g,c=>({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
+const habits=[
+['Academics','History Honours study','Focused study, revision or coursework'],
+['Academics','College attendance / coursework','Attend classes or complete assignments'],
+['UPSC','UPSC foundation','Conceptual preparation, not resource collecting'],
+['UPSC','Current affairs','Read and analyse important developments'],
+['Intellectual','Independent reading','History, political theory or non-fiction'],
+['Intellectual','Critical thinking','Write an argument or question an assumption'],
+['Intellectual','Communication practice','Speaking, debating or explaining aloud'],
+['Physical','Exercise / walking','At least 30 minutes of movement'],
+['Physical','Nutrition and hydration','Eat adequately and hydrate'],
+['Emotional','Emotional check-in','Name feelings, triggers and needs'],
+['Emotional','Personal time','Phone-free time and healthy boundaries'],
+['Creative','Creative expression','Poetry, Dafan Raj or script development']
+];
 
-      - name: Extract Android companion source
-        run: |
-          mkdir -p android-companion
-          unzip -q android-companion-source.zip -d android-companion
+function dateTasks(d){
+  return state.tasks.filter(t=>t.date===d);
+}
 
-      - name: Build debug APK
-        run: gradle -p android-companion :app:assembleDebug
+function render(){
+  const d=today();
+  const ts=dateTasks(d);
+  const done=ts.filter(t=>t.done).length;
+  const habitDone=(state.habits[d]||[]).length;
+  const pct=Math.round((done+habitDone)/(ts.length+habits.length)*100)||0;
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: NIKHIL-Growth-Journal-Android-debug
-          path: android-companion/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-          
+  $('#progressPct').textContent=pct+'%';
+  $('#progressCount').textContent=`${done+habitDone} of ${ts.length+habits.length} tasks & habits complete`;
+  $('#progressBar').style.width=pct+'%';
+  $('#dateLine').textContent=dateFmt(d);
+  $('#todayLabel').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long'}).toUpperCase();
+
+  const hour=new Date().getHours();
+  $('#greeting').textContent=hour<12?'Build yourself.':hour<17?'Keep your direction.':'Finish with intention.';
+
+  const weekday=new Date(d+'T12:00:00').getDay();
+
+  const blocks=(state.routineBlocks||[]).filter(x=>
+    x.repeat==='daily'||
+    (x.repeat==='weekdays'&&weekday>=1&&weekday<=5)||
+    (x.repeat==='weekends'&&(weekday===0||weekday===6))||
+    (x.repeat==='once'&&x.date===d)
+  );
+
+  const academicForDay=(state.academicEvents||[])
+    .filter(e=>e.type==='class'&&(
+      (e.repeat==='weekly'&&new Date(d+'T12:00:00').getDay()===Number(e.weekday)&&d>=e.date)||
+      (e.repeat!=='weekly'&&e.date===d)
+    ))
+    .map(e=>({
+      id:e.id,title:e.title,start:e.start||'09:00',
+      end:e.end||'10:00',date:d,venue:e.venue,academic:true
+    }));
+
+  const dayClasses=state.classes.filter(c=>c.date===d)
+    .concat(academicForDay)
+    .sort((a,b)=>a.start.localeCompare(b.start));
+
+  const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+  const fromMinutes=n=>String(Math.floor(n/60)%24).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+
+  const isWake=x=>/wake\s*up/i.test(x.title||'');
+  const isSleep=x=>/^sleep$/i.test((x.title||'').trim());
+
+  const anchors=blocks.filter(x=>isWake(x)||isSleep(x))
+    .map(x=>({...x,kind:'routine',protected:true}));
+
+  const flexible=blocks.filter(x=>
+    !isWake(x)&&!isSleep(x)&&!(x.dynamicCollege&&dayClasses.length)
+  ).sort((a,b)=>a.start.localeCompare(b.start));
+
+  const occupied=[
+    ...anchors.map(x=>({
+      start:toMinutes(x.start),end:toMinutes(x.end),type:'anchor'
+    })),
+    ...dayClasses.map(c=>({
+      start:toMinutes(c.start),end:toMinutes(c.end),type:'class'
+    }))
+  ].filter(x=>x.end>x.start);
+
+  const placed=[];
+  const sleepAnchor=anchors.find(isSleep);
+  const dayEnd=sleepAnchor?toMinutes(sleepAnchor.start):23*60;
+  let cursor=anchors.find(isWake)?toMinutes(anchors.find(isWake).end):0;
+
+  const scheduledFlexible=flexible.map(x=>{
+    const duration=Math.max(1,toMinutes(x.end)-toMinutes(x.start));
+    let candidate=Math.max(toMinutes(x.start),cursor);
+    let found=false;
+    let guard=0;
+
+    while(candidate+duration<=dayEnd&&guard++<2000){
+      const conflict=[...occupied,...placed]
+        .find(o=>candidate<o.end&&candidate+duration>o.start);
+
+      if(!conflict){
+        found=true;
+        break;
+      }
+      candidate=Math.max(candidate+1,conflict.end);
+    }
+
+    if(found){
+      const item={
+        ...x,
+        start:fromMinutes(candidate),
+        end:fromMinutes(candidate+duration),
+        kind:'routine'
+      };
+
+      const moved=item.start!==x.start;
+      placed.push({start:candidate,end:candidate+duration,type:'routine'});
+      cursor=candidate+duration;
+
+      return {
+        ...item,
+        description:moved
+          ?`${x.description||''} · Rescheduled to protect fixed anchors and avoid conflicts`
+          :x.description
+      };
+    }
+
+    return {
+      ...x,
+      kind:'routine',
+      unscheduled:true,
+      description:`${x.description||''} · No free slot before sleep. Please reschedule this block.`
+    };
+  });
+
+  const routineForDay=[...anchors,...scheduledFlexible];
+
+  const timelineItems=routineForDay.concat(dayClasses.map(c=>{
+    const conflict=anchors.some(a=>
+      toMinutes(c.start)<toMinutes(a.end)&&toMinutes(c.end)>toMinutes(a.start)
+    );
+
+    return {
+      start:c.start,end:c.end,title:c.title,
+      description:'College class · '+c.date+
+        (conflict?' · WARNING: overlaps a protected wake/sleep block':''),
+      kind:'class'
+    };
+  })).sort((a,b)=>a.start.localeCompare(b.start));
+
+  $('#timeline').innerHTML=timelineItems.map(x=>
+    `<div class="time-item ${x.unscheduled?'unscheduled':''}">
+      <span class="time">${x.start}${x.end&&x.end!==x.start?'–'+x.end:''}</span>
+      <b>${esc(x.title)}</b>
+      <p>${esc(x.description||'')}${x.kind==='class'?' · Timetable':''}</p>
+    </div>`
+  ).join('')||'<p class="muted">No routine blocks for this day. Add one in Planner.</p>';
+
+  $('#routineList').innerHTML=(state.routineBlocks||[])
+    .slice().sort((a,b)=>a.start.localeCompare(b.start))
+    .map(x=>`
+      <div class="routine-editor-row">
+        <div class="task-copy">
+          <b>${esc(x.title)}</b>
+          <small>${x.start}–${x.end} · ${
+            x.repeat==='once'?'Once · '+(x.date||'No date'):
+            x.repeat==='weekdays'?'Weekdays':
+            x.repeat==='weekends'?'Weekends':'Every day'
+          }${x.dynamicCollege?' · flexible college block':''}</small>
+        </div>
+        <button class="secondary small-btn" data-edit-routine="${x.id}">Edit</button>
+        <button class="delete" data-delete-routine="${x.id}">×</button>
+      </div>`
+    ).join('')||'<p class="muted">No routine blocks added.</p>';
+
+  $('#todayTasks').innerHTML=ts.slice(0,5).map(taskHTML).join('')||
+    '<p class="muted">No tasks scheduled today. Add one in Task Manager.</p>';
+
+  $('#allTasks').innerHTML=state.tasks
+    .filter(t=>activeFilter==='all'||
+      (activeFilter==='open'&&!t.done)||
+      (activeFilter==='done'&&t.done))
+    .sort((a,b)=>a.date.localeCompare(b.date))
+    .map(taskHTML).join('')||'<p class="muted">No tasks here yet.</p>';
+
+  $('#taskTotal').textContent=`${done}/${ts.length}`;
+  $('#studyTotal').textContent=(
+    state.study.filter(s=>s.date===d).reduce((a,b)=>a+b.minutes,0)/60
+  ).toFixed(1)+'h';
+
+  const wb=state.wellbeing[d]||{};
+  const journal=state.journals[d]||{};
+
+  $('#wellMood').textContent=journal.mood||'Not logged';
+  $('#wellSleep').textContent=wb.sleep?`${wb.sleep}h`:'Not logged';
+  $('#wellEnergy').textContent=journal.energy?`${journal.energy}/10`:'Not logged';
+  $('#wellFocus').textContent=pct+'%';
+
+  restoreDashboardScreenTime();
+
+  $('#moveTotal').textContent=(wb.exercise||0)+' min';
+  $('#water').value=wb.water||0;
+  $('#exercise').value=wb.exercise||0;
+  $('#sleepHours').value=wb.sleep||7;
+
+  const groups=[...new Set(habits.map(h=>h[0]))];
+
+  $('#habitList').innerHTML=groups.map(g=>
+    `<div class="habit-group">
+      <h3>${g}</h3>
+      ${habits.filter(h=>h[0]===g).map(h=>
+        `<label class="habit-row">
+          <input type="checkbox" data-habit="${esc(h[1])}" ${
+            (state.habits[d]||[]).includes(h[1])?'checked':''
+          }>
+          <span>${esc(h[1])}<small>${esc(h[2])}</small></span>
+        </label>`
+      ).join('')}
+    </div>`
+  ).join('');
+
+  const selected=$('#selectedDate').value||d;
+  $('#selectedDate').value=selected;
+
+  $('#daySummary').textContent=
+    `${dateFmt(selected)} · ${dateTasks(selected).filter(t=>t.done).length}/${dateTasks(selected).length} tasks complete · ${(state.habits[selected]||[]).length}/${habits.length} habits complete`;
+
+  $('#classList').innerHTML=state.classes.filter(c=>c.date===selected)
+    .map(c=>`
+      <div class="task-row">
+        <div class="task-copy"><b>${esc(c.title)}</b><small>${c.start}–${c.end}</small></div>
+        <button class="delete" data-delete-class="${c.id}">×</button>
+      </div>`
+    ).join('')||'<p class="muted">No college blocks for this date.</p>';
+
+  $('#studyLog').innerHTML=state.study.filter(s=>s.date===selected)
+    .map(s=>`
+      <div class="task-row">
+        <div class="task-copy"><b>${esc(s.subject)}</b><small>${s.minutes} minutes</small></div>
+        <button class="delete" data-delete-study="${s.id}">×</button>
+      </div>`
+    ).join('')||'<p class="muted">No study sessions logged for this date.</p>';
+
+  const goals=[
+    ['Academic excellence','History Honours at Ramjas, strong historical understanding and scholarship.','graduation-cap'],
+    ['UPSC CSE 2030','Build foundations progressively alongside college.','landmark'],
+    ['Political understanding','Political theory, constitutional knowledge and future postgraduate study at JNU.','scale'],
+    ['Physical development','Strength, fitness, nutrition and sustainable sleep.','dumbbell'],
+    ['Emotional independence','Boundaries, self-respect, inner stability and balanced relationships.','heart'],
+    ['Creative identity','Poetry, Dafan Raj, SiyasataurSoch and ChandAurShayari.','feather']
+  ];
+
+  $('#goalGrid').innerHTML=goals.map(g=>
+    `<article class="goal-card">
+      <div class="eyebrow">LIFE PILLAR</div>
+      <h3>${g[0]}</h3><p>${g[1]}</p>
+      <span class="goal-status">LONG-TERM DIRECTION</span>
+    </article>`
+  ).join('');
+
+  const month=d.slice(0,7);
+  const ex=state.expenses.filter(e=>e.date.startsWith(month));
+  $('#monthSpend').textContent='₹'+ex.reduce((a,b)=>a+b.amount,0).toLocaleString('en-IN');
+
+  const last7=Array.from({length:7},(_,i)=>{
+    const x=new Date();
+    x.setDate(x.getDate()-6+i);
+    return x.toLocaleDateString('en-CA');
+  });
+
+  const weeklyHabit=last7.reduce((n,day)=>n+(state.habits[day]||[]).length,0);
+  const weeklyTasks=state.tasks.filter(t=>last7.includes(t.date)&&t.done).length;
+  const monthStudy=state.study.filter(s=>s.date.startsWith(month)).reduce((n,s)=>n+s.minutes,0);
+  const dayBars=last7.map(day=>({day:day.slice(8),v:(state.habits[day]||[]).length}));
+
+  $('#analytics').innerHTML=`
+    <article class="analytics-card">
+      <span>Habits completed · last 7 days</span>
+      <strong>${weeklyHabit}</strong>
+      <div class="bars">${dayBars.map(x=>`<i style="height:${Math.max(4,x.v/12*100)}%" title="${x.v} habits"></i>`).join('')}</div>
+      <div class="bars">${dayBars.map(x=>`<em>${x.day}</em>`).join('')}</div>
+    </article>
+    <article class="analytics-card">
+      <span>Tasks completed · last 7 days</span>
+      <strong>${weeklyTasks}</strong>
+      <small class="muted">Across your dated task list</small>
+    </article>
+    <article class="analytics-card">
+      <span>Study time · this month</span>
+      <strong>${(monthStudy/60).toFixed(1)}h</strong>
+      <small class="muted">Logged study sessions</small>
+    </article>
+    <article class="analytics-card">
+      <span>Expenses · this month</span>
+      <strong>₹${ex.reduce((a,b)=>a+b.amount,0).toLocaleString('en-IN')}</strong>
+      <small class="muted">Recorded spending</small>
+    </article>`;
+
+  $('#expenseList').innerHTML=ex.sort((a,b)=>b.date.localeCompare(a.date))
+    .map(e=>`
+      <div class="task-row">
+        <div class="task-copy"><b>${esc(e.title)}</b><small>${esc(e.category)} · ${e.date}</small></div>
+        <strong>₹${e.amount.toLocaleString('en-IN')}</strong>
+        <button class="delete" data-delete-expense="${e.id}">×</button>
+      </div>`
+    ).join('')||'<p class="muted">No expenses logged this month.</p>';
+
+  const j=state.journals[d]||{};
+  $('#mood').value=j.mood||'Neutral';
+  $('#energy').value=j.energy||5;
+  $('#energyValue').textContent=($('#energy').value)+'/10';
+  $('#dailyNote').value=j.note||'';
+  $('#wentWell').value=j.wentWell||'';
+  $('#improve').value=j.improve||'';
+  $('#tomorrow').value=j.tomorrow||'';
+
+  renderAcademic();
+}
+
+function taskHTML(t){
+  return `<div class="task-row ${t.done?'done':''}">
+    <input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}>
+    <div class="task-copy"><b>${esc(t.title)}</b><small>${esc(t.area)} · ${t.date}</small></div>
+    <span class="tag">${esc(t.priority)}</span>
+    <button class="delete" data-delete-task="${t.id}">×</button>
+  </div>`;
+}
+
+function switchTab(tab){
+  $$('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));
+  $$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+tab));
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+document.addEventListener('click',e=>{
+  const tabButton=e.target.closest('.tab[data-tab], .quick-action[data-tab], [data-jump]');
+  if(tabButton){
+    e.preventDefault();
+    const target=tabButton.dataset.tab||tabButton.dataset.jump;
+    if(target)switchTab(target);
+    return;
+  }
+
+  const wellbeingButton=e.target.closest('[data-wellbeing-jump]');
+  if(wellbeingButton){
+    e.preventDefault();
+    switchTab('growth');
+    setTimeout(()=>$('#wellbeingSection')?.scrollIntoView({behavior:'smooth',block:'start'}),120);
+  }
+});
+
+/* TASKS */
+$('#taskForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  state.tasks.push({
+    id:crypto.randomUUID(),
+    title:$('#taskName').value.trim(),
+    area:$('#taskArea').value,
+    priority:$('#taskPriority').value,
+    date:$('#taskDate').value||today(),
+    done:false
+  });
+  e.target.reset();
+  $('#taskDate').value=today();
+  save();
+  toast('Task added');
+});
+
+/* ACADEMIC COMMAND CENTRE */
+function escAcademic(v){
+  return esc(v==null?'':String(v));
+}
+
+function renderAcademic(){
+  if(!$('#academicEvents'))return;
+
+  const events=(state.academicEvents||[]).slice()
+    .sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.start||'').localeCompare(b.start||''));
+
+  $('#academicEvents').innerHTML=events.map(e=>`
+    <div class="task-row">
+      <div class="task-copy">
+        <b>${escAcademic(e.title)}</b>
+        <small>${escAcademic(e.type)} · ${escAcademic(e.date)} ${e.start?'· '+escAcademic(e.start):''}${e.end?'–'+escAcademic(e.end):''}${e.repeat==='weekly'?' · Weekly':''}${e.venue?' · '+escAcademic(e.venue):''}</small>
+        ${e.notes?`<small>${escAcademic(e.notes.slice(0,180))}</small>`:''}
+      </div>
+      <button class="delete" data-delete-academic="${e.id}">×</button>
+    </div>`
+  ).join('')||'<p class="muted">No confirmed academic events yet. Upload a document or add an event manually.</p>';
+
+  const d=today();
+  const todays=events.filter(e=>
+    (e.repeat==='weekly'&&new Date(d+'T12:00:00').getDay()===Number(e.weekday)&&d>=e.date)||
+    (e.repeat!=='weekly'&&e.date===d)
+  );
+
+  $('#academicToday').innerHTML=todays.map(e=>`
+    <div class="task-row">
+      <div class="task-copy"><b>${escAcademic(e.title)}</b><small>${escAcademic(e.type)} · ${e.start||'Time not set'}${e.end?'–'+e.end:''}</small></div>
+    </div>`
+  ).join('')||'<p class="muted">No academic events recorded for today.</p>';
+
+  const upcoming=events.filter(e=>e.type==='exam'&&e.date>=d)
+    .sort((a,b)=>a.date.localeCompare(b.date))[0];
+
+  $('#examPlanSummary').textContent=upcoming
+    ?`Next exam: ${upcoming.title} on ${upcoming.date}. Preparation tasks can be generated from its date and syllabus notes.`
+    :'Add an examination to generate a preparation plan.';
+}
+
+function addAcademicEvent(item){
+  const e={
+    id:crypto.randomUUID(),
+    type:item.type||'other',
+    title:(item.title||'').trim(),
+    date:item.date||today(),
+    start:item.start||'',
+    end:item.end||
