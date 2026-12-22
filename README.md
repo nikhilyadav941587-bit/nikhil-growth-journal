@@ -34,3 +34,7 @@ The `android-companion-source.zip` project is a Kotlin Android Studio project. B
 - Usage Access shows Android foreground usage totals only after the user grants permission.
 - Timer notifications can be delayed if exact-alarm permission is unavailable or disabled.
 - No server account, cloud sync, analytics SDK or telemetry is included.
+
+
+## Horizontal dashboard upgrade
+The Today screen now includes a horizontally scrollable wellbeing strip (mood, sleep, energy, focus and phone screen time), horizontal navigation, horizontal daily metric cards and quick actions. The Wellbeing navigation shortcut opens the existing Body & mind / Digital Wellbeing area in More. Screen time is populated after the user explicitly taps Refresh phone usage inside the Android companion. Existing localStorage keys and data schema are unchanged.

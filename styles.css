@@ -31,3 +31,21 @@
 
 /* Digital Wellbeing panel */
 .usage-actions{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}.usage-summary{margin-top:14px}.usage-total{display:flex;justify-content:space-between;align-items:center;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface-2)}.usage-total strong{font-size:1.35rem;color:var(--accent)}.usage-list{display:grid;gap:8px;margin:12px 0}.usage-row{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line)}.usage-row b{white-space:nowrap}
+
+/* Horizontal command-centre layout */
+.wellbeing-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(92px,1fr);gap:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;background:linear-gradient(135deg,#14251a,#101a14);border:1px solid #35543e;border-radius:18px;margin:0 0 16px;padding:12px 4px}
+.wellbeing-chip{min-width:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:3px 8px;border-right:1px solid #304638;text-align:center}
+.wellbeing-chip:last-child{border-right:0}
+.wellbeing-chip small{font-size:10px;color:var(--muted)}
+.wellbeing-chip strong{font-size:12px;color:var(--text);white-space:nowrap}
+.wellbeing-icon{font-size:19px;line-height:1;color:var(--green)}
+.tabs{display:flex;gap:7px;overflow-x:auto;white-space:nowrap;scroll-snap-type:x proximity;padding:6px 2px 10px;margin:0 -2px 22px}
+.tab{flex:0 0 auto;scroll-snap-align:start;border:1px solid var(--line);background:#111a14;padding:11px 15px;border-radius:13px;font-size:12px}
+.tab.active{background:#20372a;color:var(--green);border-color:#456b50}
+.stats-grid{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(105px,1fr);grid-template-columns:none;overflow-x:auto;gap:9px;scrollbar-width:thin;padding-bottom:4px}
+.mini-card{min-width:105px}
+.quick-actions{margin-top:26px;border-top:1px solid var(--line);padding-top:5px}
+.quick-action-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(92px,1fr);gap:8px;overflow-x:auto;padding:2px 1px 10px;scrollbar-width:thin}
+.quick-action{display:flex;min-height:76px;flex-direction:column;align-items:center;justify-content:center;gap:7px;background:var(--surface);border:1px solid var(--line);border-radius:14px;color:var(--text);font-size:11px;font-weight:700;white-space:nowrap}
+.quick-action span{font-size:20px;color:var(--green)}
+@media(min-width:700px){.wellbeing-strip{grid-auto-columns:1fr}.quick-action-row{grid-auto-columns:1fr}.stats-grid{grid-auto-columns:1fr}}
