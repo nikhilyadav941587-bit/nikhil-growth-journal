@@ -32,27 +32,40 @@ function render(){const d=today(),ts=dateTasks(d),done=ts.filter(t=>t.done).leng
 const weekday=new Date(d+'T12:00:00').getDay();
 const blocks=(state.routineBlocks||[]).filter(x=>x.repeat==='daily'||(x.repeat==='weekdays'&&weekday>=1&&weekday<=5)||(x.repeat==='weekends'&&(weekday===0||weekday===6))||(x.repeat==='once'&&x.date===d));
 const dayClasses=state.classes.filter(c=>c.date===d).sort((a,b)=>a.start.localeCompare(b.start));
-let routineForDay=blocks.filter(x=>!(x.dynamicCollege&&dayClasses.length)).map(x=>({...x,kind:'routine'}));
-if(dayClasses.length){
-  let previousEnd='';
-  routineForDay=routineForDay.sort((a,b)=>a.start.localeCompare(b.start)).map(x=>{
-    let start=x.start,end=x.end;
-    const duration=Math.max(0,Number(end.slice(0,2))*60+Number(end.slice(3))-Number(start.slice(0,2))*60-Number(start.slice(3)));
-    const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
-    const fromMinutes=n=>String(Math.floor(n/60)%24).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
-    let moved=false,guard=0;
-    // Preserve routine order and move a block past any class it would overlap.
-    while(guard++<dayClasses.length+routineForDay.length+2){
-      if(previousEnd&&start<previousEnd){start=previousEnd;moved=true;end=fromMinutes(toMinutes(start)+duration)}
-      const conflict=dayClasses.find(c=>start<c.end&&end>c.start);
-      if(!conflict)break;
-      start=conflict.end;end=fromMinutes(toMinutes(start)+duration);moved=true;
-    }
-    previousEnd=end;
-    return {...x,start,end,description:moved?`${x.description||''} · Adjusted around college timetable`:x.description};
-  });
-}const timelineItems=routineForDay.concat(dayClasses.map(c=>({start:c.start,end:c.end,title:c.title,description:'College class · '+c.date,kind:'class'}))).sort((a,b)=>a.start.localeCompare(b.start));
-$('#timeline').innerHTML=timelineItems.map(x=>`<div class="time-item"><span class="time">${x.start}${x.end&&x.end!==x.start?'–'+x.end:''}</span><b>${esc(x.title)}</b><p>${esc(x.description||'')}${x.kind==='class'?' · Timetable':''}</p></div>`).join('')||'<p class="muted">No routine blocks for this day. Add one in Planner.</p>';
+const toMinutes=t=>Number(t.slice(0,2))*60+Number(t.slice(3));
+const fromMinutes=n=>String(Math.floor(n/60)%24).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+const isWake=x=>/wake\s*up/i.test(x.title||'');
+const isSleep=x=>/^sleep$/i.test((x.title||'').trim());
+const anchors=blocks.filter(x=>isWake(x)||isSleep(x)).map(x=>({...x,kind:'routine',protected:true}));
+const flexible=blocks.filter(x=>!isWake(x)&&!isSleep(x)&&!(x.dynamicCollege&&dayClasses.length)).sort((a,b)=>a.start.localeCompare(b.start));
+const occupied=[...anchors.map(x=>({start:toMinutes(x.start),end:toMinutes(x.end),type:'anchor'})),...dayClasses.map(c=>({start:toMinutes(c.start),end:toMinutes(c.end),type:'class'}))].filter(x=>x.end>x.start);
+const placed=[];
+const sleepAnchor=anchors.find(isSleep);
+const dayEnd=sleepAnchor?toMinutes(sleepAnchor.start):23*60;
+let cursor=anchors.find(isWake)?toMinutes(anchors.find(isWake).end):0;
+const scheduledFlexible=flexible.map(x=>{
+  const duration=Math.max(1,toMinutes(x.end)-toMinutes(x.start));
+  let candidate=Math.max(toMinutes(x.start),cursor), found=false, guard=0;
+  while(candidate+duration<=dayEnd&&guard++<2000){
+    const conflict=[...occupied,...placed].find(o=>candidate<o.end&&candidate+duration>o.start);
+    if(!conflict){found=true;break}
+    candidate=Math.max(candidate+1,conflict.end);
+  }
+  if(found){
+    const item={...x,start:fromMinutes(candidate),end:fromMinutes(candidate+duration),kind:'routine'};
+    const moved=item.start!==x.start;
+    placed.push({start:candidate,end:candidate+duration,type:'routine'});
+    cursor=candidate+duration;
+    return {...item,description:moved?`${x.description||''} · Rescheduled to protect fixed anchors and avoid conflicts`:x.description};
+  }
+  return {...x,kind:'routine',unscheduled:true,description:`${x.description||''} · No free slot before sleep. Please reschedule this block.`};
+});
+const routineForDay=[...anchors,...scheduledFlexible];
+const timelineItems=routineForDay.concat(dayClasses.map(c=>{
+  const conflict=anchors.some(a=>toMinutes(c.start)<toMinutes(a.end)&&toMinutes(c.end)>toMinutes(a.start));
+  return {start:c.start,end:c.end,title:c.title,description:'College class · '+c.date+(conflict?' · WARNING: overlaps a protected wake/sleep block':''),kind:'class'};
+})).sort((a,b)=>a.start.localeCompare(b.start));
+$('#timeline').innerHTML=timelineItems.map(x=>`<div class="time-item ${x.unscheduled?'unscheduled':''}"><span class="time">${x.start}${x.end&&x.end!==x.start?'–'+x.end:''}</span><b>${esc(x.title)}</b><p>${esc(x.description||'')}${x.kind==='class'?' · Timetable':''}</p></div>`).join('')||'<p class="muted">No routine blocks for this day. Add one in Planner.</p>';
 $('#routineList').innerHTML=(state.routineBlocks||[]).slice().sort((a,b)=>a.start.localeCompare(b.start)).map(x=>`<div class="routine-editor-row"><div class="task-copy"><b>${esc(x.title)}</b><small>${x.start}–${x.end} · ${x.repeat==='once'?'Once · '+(x.date||'No date'):x.repeat==='weekdays'?'Weekdays':x.repeat==='weekends'?'Weekends':'Every day'}${x.dynamicCollege?' · flexible college block':''}</small></div><button class="secondary small-btn" data-edit-routine="${x.id}">Edit</button><button class="delete" data-delete-routine="${x.id}">×</button></div>`).join('')||'<p class="muted">No routine blocks added.</p>';
 $('#todayTasks').innerHTML=ts.slice(0,5).map(taskHTML).join('')||'<p class="muted">No tasks scheduled today. Add one in Task Manager.</p>';
 $('#allTasks').innerHTML=state.tasks.filter(t=>activeFilter==='all'||(activeFilter==='open'&&!t.done)||(activeFilter==='done'&&t.done)).sort((a,b)=>a.date.localeCompare(b.date)).map(taskHTML).join('')||'<p class="muted">No tasks here yet.</p>';
@@ -69,7 +82,92 @@ const j=state.journals[d]||{};$('#mood').value=j.mood||'Neutral';$('#energy').va
 function taskHTML(t){return `<div class="task-row ${t.done?'done':''}"><input type="checkbox" data-task="${t.id}" ${t.done?'checked':''}><div class="task-copy"><b>${esc(t.title)}</b><small>${esc(t.area)} · ${t.date}</small></div><span class="tag">${esc(t.priority)}</span><button class="delete" data-delete-task="${t.id}">×</button></div>`}
 function switchTab(tab){$$('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+tab));window.scrollTo({top:0,behavior:'smooth'})}
 $$('.tab').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));$$('[data-jump]').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.jump)));
-$('#taskForm').addEventListener('submit',e=>{e.preventDefault();state.tasks.push({id:crypto.randomUUID(),title:$('#taskName').value.trim(),area:$('#taskArea').value,priority:$('#taskPriority').value,date:$('#taskDate').value||today(),done:false});e.target.reset();$('#taskDate').value=today();save();toast('Task added')});
+$('#taskForm').addEventListener('submit',e=>{e.preventDefault();state.tasks.push({id:crypto.randomUUID(),title:$('#taskName').value.trim(),area:$('#taskArea').value,priority:$('#taskPriority').value,date:$('#taskDate').value||today(),done:false});e.target.reset();
+// Timer studio: persisted against wall-clock time so refreshes do not reset a running timer.
+const TIMER_KEY=KEY+':timer-v1';
+let timerState=null, timerTick=null;
+try{timerState=JSON.parse(localStorage.getItem(TIMER_KEY)||'null')}catch{timerState=null}
+function timerSave(){localStorage.setItem(TIMER_KEY,JSON.stringify(timerState))}
+function timerFmt(seconds){const s=Math.max(0,Math.ceil(seconds));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function timerModeLabel(mode){return mode==='study'?'Study session':mode==='exercise'?'Exercise session':'Routine countdown'}
+function timerRender(){
+  const display=$('#timerDisplay');if(!display)return;
+  const remaining=timerState?(timerState.status==='running'?Math.max(0,(timerState.endsAt-Date.now())/1000):timerState.remainingSeconds):(+$('#timerMinutes').value||50)*60;
+  display.textContent=timerFmt(remaining);
+  $('#timerStatus').textContent=timerState?(timerState.status==='running'?`${timerModeLabel(timerState.mode)} · ${timerState.label}`:timerState.status==='paused'?'Paused · '+timerModeLabel(timerState.mode):timerState.status==='completed'?'Completed · '+timerModeLabel(timerState.mode):'Ready'):'Choose a mode and start when ready.';
+  $('#timerStart').textContent=timerState&&timerState.status==='paused'?'Resume timer':'Start timer';
+  $('#timerPause').disabled=!(timerState&&timerState.status==='running');
+  if(timerState&&timerState.status==='running')$('#timerMinutes').value=timerState.totalSeconds/60;
+}
+function nativeCall(name,...args){try{if(window.NikhilNative&&typeof window.NikhilNative[name]==='function')return window.NikhilNative[name](...args)}catch(e){}return null}
+function timerComplete(){
+  if(!timerState||timerState.status!=='running')return;
+  const completed={...timerState};timerState.status='completed';timerState.remainingSeconds=0;timerSave();
+  nativeCall('cancelTimerEnd');
+  if(completed.mode==='study'){
+    state.study.push({id:crypto.randomUUID(),subject:completed.label||'Focused study',minutes:Math.round(completed.totalSeconds/60),date:today()});
+    save();
+  }else if(completed.mode==='exercise'){
+    const wb=state.wellbeing[today()]||{water:0,exercise:0,sleep:7};
+    wb.exercise=(wb.exercise||0)+Math.round(completed.totalSeconds/60);state.wellbeing[today()]=wb;save();
+  }
+  try{if(Notification.permission==='granted'&&!window.NikhilNative)new Notification('NIKHIL. Timer complete',{body:completed.label+' · '+timerModeLabel(completed.mode)})}catch(e){}
+  toast('Timer complete: '+completed.label);timerRender();
+}
+function timerUpdate(){
+  if(!timerState||timerState.status!=='running')return;
+  const left=(timerState.endsAt-Date.now())/1000;
+  if(left<=0){timerComplete();return}
+  timerRender();
+}
+function timerStart(){
+  if(timerState&&timerState.status==='paused'){
+    timerState.status='running';timerState.endsAt=Date.now()+timerState.remainingSeconds*1000;timerSave();
+  }else{
+    const total=Math.max(1,Math.min(240,+$('#timerMinutes').value||50))*60;
+    timerState={status:'running',mode:$('#timerMode').value,label:$('#timerLabel').value.trim()||timerModeLabel($('#timerMode').value),totalSeconds:total,remainingSeconds:total,endsAt:Date.now()+total*1000};
+    timerSave();
+  }
+  const minutes=Math.max(1,Math.ceil((timerState.endsAt-Date.now())/60000));
+  const nativeResult=nativeCall('scheduleTimerEnd',minutes,timerState.label);
+  if(nativeResult===null&&'Notification'in window&&Notification.permission==='default')Notification.requestPermission().catch(()=>{});
+  if(timerTick)clearInterval(timerTick);timerTick=setInterval(timerUpdate,500);timerRender();
+}
+function timerPause(){
+  if(!timerState||timerState.status!=='running')return;
+  timerState.remainingSeconds=Math.max(0,Math.ceil((timerState.endsAt-Date.now())/1000));timerState.status='paused';timerSave();nativeCall('cancelTimerEnd');if(timerTick)clearInterval(timerTick);timerRender();
+}
+function timerReset(){
+  nativeCall('cancelTimerEnd');if(timerTick)clearInterval(timerTick);timerState=null;localStorage.removeItem(TIMER_KEY);timerRender();
+}
+$('#timerStart').addEventListener('click',timerStart);
+$('#timerPause').addEventListener('click',timerPause);
+$('#timerReset').addEventListener('click',timerReset);
+$('#timerExactPermission').addEventListener('click',()=>{const r=nativeCall('openExactAlarmSettings');if(r===null)toast('Precise alerts are available in the Android companion app')});
+$('#timerMinutes').addEventListener('change',()=>{if(!timerState)timerRender()});
+$('#timerMode').addEventListener('change',()=>{if(!timerState){const mode=$('#timerMode').value;$('#timerLabel').value=mode==='study'?'History Honours':mode==='exercise'?'Exercise':'Next routine block';$('#timerMinutes').value=mode==='study'?50:mode==='exercise'?30:30;timerRender()}});
+if(timerState&&timerState.status==='running'){timerTick=setInterval(timerUpdate,500);timerUpdate()}else timerRender();
+
+// Android Digital Wellbeing bridge. Usage data stays on-device and is requested only on demand.
+function renderUsage(payload){
+  const host=$('#usageSummary');if(!host)return;
+  if(!payload||!payload.permission){host.innerHTML='<p class="muted">Usage access is not enabled. Tap “Grant usage access”, enable NIKHIL. in Android Settings, then refresh.</p>';return}
+  const apps=(payload.apps||[]).filter(a=>a.totalTimeMs>0).sort((a,b)=>b.totalTimeMs-a.totalTimeMs);
+  const total=payload.totalTimeMs||apps.reduce((n,a)=>n+a.totalTimeMs,0);
+  const fmt=ms=>{const m=Math.round(ms/60000);return Math.floor(m/60)+'h '+(m%60)+'m'};
+  host.innerHTML=`<div class="usage-total"><span>Screen time today</span><strong>${fmt(total)}</strong></div><div class="usage-list">${apps.slice(0,12).map(a=>`<div class="usage-row"><span>${esc(a.label||a.packageName)}</span><b>${fmt(a.totalTimeMs)}</b></div>`).join('')||'<p class="muted">No app usage has been reported yet today.</p>'}</div><small class="muted">Updated ${new Date().toLocaleTimeString()} · Stored and processed on this device.</small>`;
+}
+function refreshUsage(){
+  $('#usageConnection').textContent=window.NikhilNative?'Android companion connected':'Companion not connected';
+  const raw=nativeCall('getTodayUsageStatsJson');
+  if(raw===null){$('#usageSummary').innerHTML='<p class="muted">This feature requires the NIKHIL Android companion app. Open this journal inside the companion, grant Usage Access, then refresh.</p>';return}
+  try{renderUsage(JSON.parse(raw))}catch(e){$('#usageSummary').innerHTML='<p class="muted">Could not read usage data. Check Android Usage Access permission and try again.</p>'}
+}
+$('#usageRefresh').addEventListener('click',refreshUsage);
+$('#usagePermission').addEventListener('click',()=>{const r=nativeCall('openUsageAccessSettings');if(r===null)toast('Open the Android companion app to grant Usage Access')});
+if(window.NikhilNative){$('#nativeTimerStatus').textContent='Android companion connected';$('#usageConnection').textContent='Android companion connected'}
+
+$('#taskDate').value=today();save();toast('Task added')});
 $('#classForm').addEventListener('submit',e=>{e.preventDefault();state.classes.push({id:crypto.randomUUID(),title:$('#classTitle').value,start:$('#classStart').value,end:$('#classEnd').value,date:$('#classDate').value});e.target.reset();$('#classDate').value=$('#selectedDate').value;save();toast('College block added')});
 let editingRoutineId=null;
 function resetRoutineForm(){editingRoutineId=null;$('#routineForm').reset();$('#routineRepeat').value='daily';$('#routineDate').value=today();$('#routineDateWrap').classList.add('hidden');$('#routineSave').textContent='Add routine block';$('#routineCancel').classList.add('hidden');$('#routineDynamic').checked=false}
@@ -90,4 +188,89 @@ let installPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preve
 document.addEventListener('change',e=>{if(e.target.matches('[data-task]')){const t=state.tasks.find(x=>x.id===e.target.dataset.task);if(t)t.done=e.target.checked;save()}if(e.target.matches('[data-habit]')){const d=today();state.habits[d]=state.habits[d]||[];const name=e.target.dataset.habit;if(e.target.checked&&!state.habits[d].includes(name))state.habits[d].push(name);if(!e.target.checked)state.habits[d]=state.habits[d].filter(x=>x!==name);save()}});
 document.addEventListener('click',e=>{const edit=e.target.closest('[data-edit-routine]');if(edit){const x=state.routineBlocks.find(r=>r.id===edit.dataset.editRoutine);if(!x)return;editingRoutineId=x.id;$('#routineTitle').value=x.title;$('#routineDescription').value=x.description||'';$('#routineStart').value=x.start;$('#routineEnd').value=x.end;$('#routineRepeat').value=x.repeat||'daily';$('#routineDate').value=x.date||today();$('#routineDateWrap').classList.toggle('hidden',x.repeat!=='once');$('#routineDynamic').checked=!!x.dynamicCollege;$('#routineSave').textContent='Save changes';$('#routineCancel').classList.remove('hidden');switchTab('planner');$('#routineForm').scrollIntoView({behavior:'smooth',block:'center'});return}const b=e.target.closest('[data-delete-task],[data-delete-class],[data-delete-study],[data-delete-expense],[data-delete-routine]');if(!b)return;if(b.dataset.deleteRoutine){state.routineBlocks=state.routineBlocks.filter(x=>x.id!==b.dataset.deleteRoutine);save();toast('Routine block removed');return;}if(b.dataset.deleteTask)state.tasks=state.tasks.filter(x=>x.id!==b.dataset.deleteTask);if(b.dataset.deleteClass)state.classes=state.classes.filter(x=>x.id!==b.dataset.deleteClass);if(b.dataset.deleteStudy)state.study=state.study.filter(x=>x.id!==b.dataset.deleteStudy);if(b.dataset.deleteExpense)state.expenses=state.expenses.filter(x=>x.id!==b.dataset.deleteExpense);save();toast('Item removed')});
 $$('.filter').forEach(b=>b.addEventListener('click',()=>{activeFilter=b.dataset.filter;$$('.filter').forEach(x=>x.classList.toggle('active',x===b));render()}));
+
+// Timer studio: persisted against wall-clock time so refreshes do not reset a running timer.
+const TIMER_KEY=KEY+':timer-v1';
+let timerState=null, timerTick=null;
+try{timerState=JSON.parse(localStorage.getItem(TIMER_KEY)||'null')}catch{timerState=null}
+function timerSave(){localStorage.setItem(TIMER_KEY,JSON.stringify(timerState))}
+function timerFmt(seconds){const s=Math.max(0,Math.ceil(seconds));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function timerModeLabel(mode){return mode==='study'?'Study session':mode==='exercise'?'Exercise session':'Routine countdown'}
+function timerRender(){
+  const display=$('#timerDisplay');if(!display)return;
+  const remaining=timerState?(timerState.status==='running'?Math.max(0,(timerState.endsAt-Date.now())/1000):timerState.remainingSeconds):(+$('#timerMinutes').value||50)*60;
+  display.textContent=timerFmt(remaining);
+  $('#timerStatus').textContent=timerState?(timerState.status==='running'?`${timerModeLabel(timerState.mode)} · ${timerState.label}`:timerState.status==='paused'?'Paused · '+timerModeLabel(timerState.mode):timerState.status==='completed'?'Completed · '+timerModeLabel(timerState.mode):'Ready'):'Choose a mode and start when ready.';
+  $('#timerStart').textContent=timerState&&timerState.status==='paused'?'Resume timer':'Start timer';
+  $('#timerPause').disabled=!(timerState&&timerState.status==='running');
+  if(timerState&&timerState.status==='running')$('#timerMinutes').value=timerState.totalSeconds/60;
+}
+function nativeCall(name,...args){try{if(window.NikhilNative&&typeof window.NikhilNative[name]==='function')return window.NikhilNative[name](...args)}catch(e){}return null}
+function timerComplete(){
+  if(!timerState||timerState.status!=='running')return;
+  const completed={...timerState};timerState.status='completed';timerState.remainingSeconds=0;timerSave();
+  nativeCall('cancelTimerEnd');
+  if(completed.mode==='study'){
+    state.study.push({id:crypto.randomUUID(),subject:completed.label||'Focused study',minutes:Math.round(completed.totalSeconds/60),date:today()});
+    save();
+  }else if(completed.mode==='exercise'){
+    const wb=state.wellbeing[today()]||{water:0,exercise:0,sleep:7};
+    wb.exercise=(wb.exercise||0)+Math.round(completed.totalSeconds/60);state.wellbeing[today()]=wb;save();
+  }
+  try{if(Notification.permission==='granted'&&!window.NikhilNative)new Notification('NIKHIL. Timer complete',{body:completed.label+' · '+timerModeLabel(completed.mode)})}catch(e){}
+  toast('Timer complete: '+completed.label);timerRender();
+}
+function timerUpdate(){
+  if(!timerState||timerState.status!=='running')return;
+  const left=(timerState.endsAt-Date.now())/1000;
+  if(left<=0){timerComplete();return}
+  timerRender();
+}
+function timerStart(){
+  if(timerState&&timerState.status==='paused'){
+    timerState.status='running';timerState.endsAt=Date.now()+timerState.remainingSeconds*1000;timerSave();
+  }else{
+    const total=Math.max(1,Math.min(240,+$('#timerMinutes').value||50))*60;
+    timerState={status:'running',mode:$('#timerMode').value,label:$('#timerLabel').value.trim()||timerModeLabel($('#timerMode').value),totalSeconds:total,remainingSeconds:total,endsAt:Date.now()+total*1000};
+    timerSave();
+  }
+  const minutes=Math.max(1,Math.ceil((timerState.endsAt-Date.now())/60000));
+  const nativeResult=nativeCall('scheduleTimerEnd',minutes,timerState.label);
+  if(nativeResult===null&&'Notification'in window&&Notification.permission==='default')Notification.requestPermission().catch(()=>{});
+  if(timerTick)clearInterval(timerTick);timerTick=setInterval(timerUpdate,500);timerRender();
+}
+function timerPause(){
+  if(!timerState||timerState.status!=='running')return;
+  timerState.remainingSeconds=Math.max(0,Math.ceil((timerState.endsAt-Date.now())/1000));timerState.status='paused';timerSave();nativeCall('cancelTimerEnd');if(timerTick)clearInterval(timerTick);timerRender();
+}
+function timerReset(){
+  nativeCall('cancelTimerEnd');if(timerTick)clearInterval(timerTick);timerState=null;localStorage.removeItem(TIMER_KEY);timerRender();
+}
+$('#timerStart').addEventListener('click',timerStart);
+$('#timerPause').addEventListener('click',timerPause);
+$('#timerReset').addEventListener('click',timerReset);
+$('#timerExactPermission').addEventListener('click',()=>{const r=nativeCall('openExactAlarmSettings');if(r===null)toast('Precise alerts are available in the Android companion app')});
+$('#timerMinutes').addEventListener('change',()=>{if(!timerState)timerRender()});
+$('#timerMode').addEventListener('change',()=>{if(!timerState){const mode=$('#timerMode').value;$('#timerLabel').value=mode==='study'?'History Honours':mode==='exercise'?'Exercise':'Next routine block';$('#timerMinutes').value=mode==='study'?50:mode==='exercise'?30:30;timerRender()}});
+if(timerState&&timerState.status==='running'){timerTick=setInterval(timerUpdate,500);timerUpdate()}else timerRender();
+
+// Android Digital Wellbeing bridge. Usage data stays on-device and is requested only on demand.
+function renderUsage(payload){
+  const host=$('#usageSummary');if(!host)return;
+  if(!payload||!payload.permission){host.innerHTML='<p class="muted">Usage access is not enabled. Tap “Grant usage access”, enable NIKHIL. in Android Settings, then refresh.</p>';return}
+  const apps=(payload.apps||[]).filter(a=>a.totalTimeMs>0).sort((a,b)=>b.totalTimeMs-a.totalTimeMs);
+  const total=payload.totalTimeMs||apps.reduce((n,a)=>n+a.totalTimeMs,0);
+  const fmt=ms=>{const m=Math.round(ms/60000);return Math.floor(m/60)+'h '+(m%60)+'m'};
+  host.innerHTML=`<div class="usage-total"><span>Screen time today</span><strong>${fmt(total)}</strong></div><div class="usage-list">${apps.slice(0,12).map(a=>`<div class="usage-row"><span>${esc(a.label||a.packageName)}</span><b>${fmt(a.totalTimeMs)}</b></div>`).join('')||'<p class="muted">No app usage has been reported yet today.</p>'}</div><small class="muted">Updated ${new Date().toLocaleTimeString()} · Stored and processed on this device.</small>`;
+}
+function refreshUsage(){
+  $('#usageConnection').textContent=window.NikhilNative?'Android companion connected':'Companion not connected';
+  const raw=nativeCall('getTodayUsageStatsJson');
+  if(raw===null){$('#usageSummary').innerHTML='<p class="muted">This feature requires the NIKHIL Android companion app. Open this journal inside the companion, grant Usage Access, then refresh.</p>';return}
+  try{renderUsage(JSON.parse(raw))}catch(e){$('#usageSummary').innerHTML='<p class="muted">Could not read usage data. Check Android Usage Access permission and try again.</p>'}
+}
+$('#usageRefresh').addEventListener('click',refreshUsage);
+$('#usagePermission').addEventListener('click',()=>{const r=nativeCall('openUsageAccessSettings');if(r===null)toast('Open the Android companion app to grant Usage Access')});
+if(window.NikhilNative){$('#nativeTimerStatus').textContent='Android companion connected';$('#usageConnection').textContent='Android companion connected'}
+
 $('#taskDate').value=today();$('#classDate').value=today();$('#studyDate').value=today();$('#expenseDate').value=today();$('#selectedDate').value=today();render();if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));

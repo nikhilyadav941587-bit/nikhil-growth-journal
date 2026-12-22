@@ -3,3 +3,20 @@
 .analytics-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}.analytics-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:13px}.analytics-card span{display:block;color:var(--muted);font-size:10px}.analytics-card strong{display:block;font-size:22px;margin:7px 0}.bars{display:flex;align-items:end;gap:5px;height:52px;margin-top:8px}.bars i{flex:1;min-width:5px;background:#4a9b70;border-radius:4px 4px 0 0}.bars em{display:block;font-style:normal;font-size:8px;color:var(--muted);text-align:center;margin-top:4px}
 
 .routine-editor-row{display:flex;align-items:center;gap:8px;background:#111812;border:1px solid var(--line);padding:10px;border-radius:12px}.small-btn{padding:7px 10px;font-size:10px}.subsection-title{font-size:12px;font-weight:800;margin:12px 0 2px}.check-label{display:flex!important;align-items:center;gap:9px!important;grid-column:1/-1}.check-label input{width:18px;height:18px;accent-color:var(--green)}.form-grid .hidden{display:none!important}
+
+
+/* Timer studio */
+.timer-panel{display:grid;gap:14px}
+.timer-display{font-size:clamp(3rem,16vw,5rem);font-weight:650;letter-spacing:-.06em;text-align:center;color:var(--accent,#8ad9ae);font-variant-numeric:tabular-nums;padding:10px 0}
+.timer-panel .form-grid{display:grid;gap:12px}
+.timer-actions{display:flex;gap:9px;flex-wrap:wrap}
+.timer-actions button{flex:1;min-width:110px}
+.timer-actions button:disabled{opacity:.45;cursor:not-allowed}
+.timer-note{font-size:.82rem;line-height:1.5;margin:0}
+.usage-summary{margin-top:16px}
+.usage-total{display:flex;justify-content:space-between;align-items:center;padding:15px;border:1px solid var(--line);border-radius:14px;margin-bottom:12px}
+.usage-total strong{font-size:1.5rem;color:var(--accent,#8ad9ae)}
+.usage-list{display:grid;gap:8px;margin-bottom:12px}
+.usage-row{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.035)}
+.usage-row span{overflow-wrap:anywhere}
+.usage-row b{white-space:nowrap}

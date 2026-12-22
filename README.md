@@ -1,35 +1,18 @@
 # NIKHIL. | The Growth Journal
 
-A mobile-first, installable Progressive Web App for personal routines, tasks, habits, study logs, college timetable blocks, wellbeing, expenses and reflection.
+Mobile-first PWA for daily routines, tasks, habits, college timetable, study logs, wellbeing, expenses and reflection.
 
-## Deploy with GitHub Pages
+## Publish on GitHub Pages
+Upload every file in this folder to the root of the existing public repository and deploy `main` / `(root)` in Settings → Pages.
 
-1. Create a new **public** GitHub repository, for example `nikhil-growth-journal`.
-2. Upload every file and folder in this project to the repository root (not the ZIP file itself).
-3. In the repository, open **Settings → Pages**.
-4. Under **Build and deployment**, choose **Deploy from a branch**.
-5. Select branch **main** and folder **/(root)**, then save.
-6. Wait for GitHub Pages to publish. The site URL will normally be `https://YOUR-USERNAME.github.io/nikhil-growth-journal/`.
-7. Open that URL in Chrome on Android. Use the browser menu → **Install app** or **Add to Home screen**.
+## Data
+The PWA stores data in browser localStorage on the device/browser profile. Export a JSON backup before changing browser or installing the Android companion. Browser storage and Android WebView storage are separate; import the backup inside the companion after installing it.
 
-## Data and privacy
+## Timer studio
+Study, routine countdown and exercise timers use wall-clock end times so they recover after a page refresh. The Android companion schedules a notification alarm. Browser-only mode cannot guarantee timer alerts after the browser is closed.
 
-- App records are stored in the browser's localStorage on the device where the app is used.
-- GitHub Pages hosts only the app files. It does not receive your journal, tasks or expenses through this app.
-- Export a JSON backup regularly. Clearing browser data or changing device can remove locally stored records.
-- This first version has no account sync or cross-device backup.
+## Android Digital Wellbeing
+The website cannot directly read Android usage statistics. Open the same hosted PWA inside the Android companion app, grant Usage Access in Android Settings, then use Growth → Digital wellbeing → Refresh phone usage. Usage data is read on demand and remains on-device.
 
-## Included
-
-- Daily routine from 07:00 to 23:00 with flexible college hours
-- Tasks with dates, areas and priorities
-- Daily habits across academics, UPSC, intellectual, physical, emotional and creative goals
-- College timetable blocks and study session logs
-- Mood check-in, journal and daily review
-- Water, exercise and sleep logging
-- Expense tracker
-- JSON export/import and offline service worker
-
-## Important
-
-The routine timeline is a suggested framework, not a fixed timetable. Edit the schedule in `app.js` if your actual class timings or personal routine change.
+## Privacy
+No analytics SDK, account sync, server upload or remote telemetry is included. App usage stats are requested only when the user taps Refresh and are rendered locally.
